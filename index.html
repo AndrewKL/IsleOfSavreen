@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Isle of Savreen</title>
+    <!-- Google tag (gtag.js): same GA4 property as www.andrewklong.com
+         (AndrewKL.github.io/_includes/tracking.html). -->
+    <script async src="https://www.googletagmanager.com/gtag/js?id=G-6W9SMS5BQ0"></script>
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      function gtag(){dataLayer.push(arguments);}
+      gtag('js', new Date());
+
+      gtag('config', 'G-6W9SMS5BQ0');
+    </script>
+  </head>
+  <body>
+    <div id="app"></div>
+    <div id="grain" aria-hidden="true"></div>
+    <div id="hint" role="status">
+      <p class="hint-main">Click to let the water move</p>
+      <p class="hint-sub">Use the <strong>arrows</strong> to tip and slide the tank</p>
+    </div>
+    <div id="legend" aria-label="Speed color scale">
+      <div class="labels"><span>slow</span><span>fast</span></div>
+      <div class="bar"></div>
+      <div class="labels"><span>0</span><span class="max">0.2 m/s</span></div>
+    </div>
+
+    <div id="move-pad" class="pad" role="group" aria-label="Slide the tank">
+      <span class="pad-label">Slide</span>
+      <button type="button" class="up" data-arrow="away" aria-label="Slide away" title="Slide away (↑)">
+        <svg viewBox="0 0 24 24"><path d="M12 3l7.5 8.5h-4.8V21H9.3v-9.5H4.5z" /></svg>
+      </button>
+      <button type="button" class="left" data-arrow="left" aria-label="Slide left" title="Slide left (←)">
+        <svg viewBox="0 0 24 24" style="transform: rotate(-90deg)"><path d="M12 3l7.5 8.5h-4.8V21H9.3v-9.5H4.5z" /></svg>
+      </button>
+      <button type="button" class="right" data-arrow="right" aria-label="Slide right" title="Slide right (→)">
+        <svg viewBox="0 0 24 24" style="transform: rotate(90deg)"><path d="M12 3l7.5 8.5h-4.8V21H9.3v-9.5H4.5z" /></svg>
+      </button>
+      <button type="button" class="down" data-arrow="toward" aria-label="Slide toward you" title="Slide toward you (↓)">
+        <svg viewBox="0 0 24 24" style="transform: rotate(180deg)"><path d="M12 3l7.5 8.5h-4.8V21H9.3v-9.5H4.5z" /></svg>
+      </button>
+    </div>
+
+    <div id="rotate-pad" class="pad" role="group" aria-label="Tilt and spin the tank">
+      <span class="pad-label">Tilt</span>
+      <button type="button" class="up" data-arrow="tiltAway" aria-label="Tilt away" title="Tilt away (Shift+↑)">
+        <svg viewBox="0 0 24 24"><path class="arc" d="M5 17a9 9 0 0 1 12-9" /><path d="M14.5 3.5l6 4.5-6.5 3.5z" /></svg>
+      </button>
+      <button type="button" class="left" data-arrow="tiltLeft" aria-label="Tilt left" title="Tilt left (Shift+←)">
+        <svg viewBox="0 0 24 24" style="transform: scaleX(-1) rotate(90deg)"><path class="arc" d="M5 17a9 9 0 0 1 12-9" /><path d="M14.5 3.5l6 4.5-6.5 3.5z" /></svg>
+      </button>
+      <button type="button" class="right" data-arrow="tiltRight" aria-label="Tilt right" title="Tilt right (Shift+→)">
+        <svg viewBox="0 0 24 24" style="transform: rotate(90deg)"><path class="arc" d="M5 17a9 9 0 0 1 12-9" /><path d="M14.5 3.5l6 4.5-6.5 3.5z" /></svg>
+      </button>
+      <button type="button" class="down" data-arrow="tiltToward" aria-label="Tilt toward you" title="Tilt toward you (Shift+↓)">
+        <svg viewBox="0 0 24 24" style="transform: scaleY(-1)"><path class="arc" d="M5 17a9 9 0 0 1 12-9" /><path d="M14.5 3.5l6 4.5-6.5 3.5z" /></svg>
+      </button>
+      <button type="button" class="spin-left" data-arrow="spinLeft" aria-label="Spin left" title="Spin left (Q)">
+        <svg viewBox="0 0 24 24" style="transform: scaleX(-1)"><path class="arc" d="M19 13a7 7 0 1 1-4-6.3" /><path d="M12.5 2.5l6.5 3.5-5.5 4.5z" /></svg>
+      </button>
+      <button type="button" class="spin-right" data-arrow="spinRight" aria-label="Spin right" title="Spin right (E)">
+        <svg viewBox="0 0 24 24"><path class="arc" d="M19 13a7 7 0 1 1-4-6.3" /><path d="M12.5 2.5l6.5 3.5-5.5 4.5z" /></svg>
+      </button>
+    </div>
+
+    <div id="controls">
+      <button id="play" type="button">Play</button>
+      <button id="reset" type="button">Reset</button>
+      <button id="level" type="button">Level</button>
+      <button id="sway" type="button" aria-pressed="true" title="A gravity source swings from side to side, sloshing the water">Sway</button>
+      <button id="info" type="button" aria-haspopup="dialog">Info</button>
+      <label class="toggle"><input id="mute" type="checkbox" /> Mute</label>
+    </div>
+
+    <dialog id="info-dialog" aria-labelledby="info-title">
+      <div class="dialog-body">
+        <form method="dialog" class="dialog-close">
+          <button type="submit" aria-label="Close">&times;</button>
+        </form>
+        <h2 id="info-title">A tank of water</h2>
+
+        <p>
+          Water, air, honey and blood all move according to the same two rules, written down by
+          Claude-Louis Navier (1822) and George Gabriel Stokes (1845). They are Newton's
+          <em>force = mass × acceleration</em>, applied to every tiny parcel of a fluid.
+        </p>
+
+        <h3>What the equations say</h3>
+        <ul>
+          <li>
+            <strong>Momentum.</strong> A parcel of water speeds up or turns because of pressure
+            pushing on it, gravity pulling on it, and viscosity dragging it toward the speed of its
+            neighbors. It also carries its own velocity along with it, which is what makes flow
+            swirl and curl.
+          </li>
+          <li>
+            <strong>Incompressibility.</strong> Water can't be squeezed. Whatever flows into any
+            small region must flow out again. Pressure is exactly the force needed to keep that
+            true.
+          </li>
+        </ul>
+
+        <h3>Moving the tank</h3>
+        <p>
+          The simulation runs inside the tank, so the tank never moves as far as the water is
+          concerned. Instead, moving it shows up as extra forces. Tilting it turns gravity toward
+          another wall. Sliding it pushes the water back against the trailing wall, the way coffee
+          sloshes when you start walking. Turning it adds the forces you feel on a roundabout:
+          the push outward (centrifugal) and the sideways drift of anything moving (Coriolis).
+        </p>
+        <p>
+          The glowing light in the sky is a second source of gravity. It swings from far left to
+          far right and back every two and a half seconds, pulling the water after it, so the
+          water sloshes from wall to wall. <strong>Sway</strong> turns it on and off.
+        </p>
+
+        <h3>How this simulation works</h3>
+        <p>
+          The water is about ten thousand particles that carry their own velocity, as in film
+          effects (the <em>FLIP</em> method). Each step, their velocities are copied onto a
+          20 × 20 × 20 grid, the grid's pressure is solved so no cell gains or loses water, and the
+          correction is copied back. Each particle is painted as a brush stroke, deep blue when
+          slow and white foam when fast, and the tilt-shift blur makes it look like a model.
+        </p>
+
+        <h3>Controls</h3>
+        <ul>
+          <li><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> slide the tank. Hold to keep sliding.</li>
+          <li><kbd>Shift</kbd> + arrows tilt it. <kbd>Q</kbd> and <kbd>E</kbd> spin it.</li>
+          <li><strong>Level</strong> brings it back upright; the scroll wheel zooms.</li>
+        </ul>
+      </div>
+    </dialog>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,418 @@
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #0f1917;
+  color: #e6e9f5;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+#app {
+  position: fixed;
+  inset: 0;
+}
+
+#app canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+
+#app canvas {
+  touch-action: none;
+}
+
+/* Paper grain over the painting; never takes the pointer. */
+#grain {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.16;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.5 0 0 0 0 0.5 0 0 0 0 0.5 0 0 0 1.4 -0.2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+#hint {
+  position: fixed;
+  top: 14%;
+  left: 50%;
+  width: calc(100vw - 32px);
+  max-width: 720px;
+  transform: translate(-50%, -50%);
+  text-align: center;
+  pointer-events: none;
+  transition: opacity 0.4s ease;
+  /* Pops in on load, and again whenever Reset un-hides it. `backwards` only
+     so the .dim opacity can take over once the animation ends. */
+  animation: hint-pop 0.7s cubic-bezier(0.2, 0.8, 0.3, 1.2) 0.3s backwards;
+}
+
+#hint p {
+  margin: 0;
+}
+
+#hint .hint-main {
+  font-size: clamp(22px, 4vw, 34px);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: #e6e9f5;
+  text-shadow: 0 0 24px rgba(140, 196, 228, 0.45);
+}
+
+#hint .hint-sub {
+  margin-top: 10px;
+  font-size: clamp(16px, 2.4vw, 20px);
+  color: rgba(230, 233, 245, 0.7);
+}
+
+#hint .hint-sub strong {
+  color: #8cc4e4;
+}
+
+/* Once the water runs, only the dimmed drawing hint remains. */
+#hint.started .hint-main {
+  display: none;
+}
+
+#hint.started {
+  opacity: 0.45;
+}
+
+@keyframes hint-pop {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.8);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+#controls {
+  position: fixed;
+  bottom: 28px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 12px;
+  padding: 10px;
+  border-radius: 14px;
+  background: rgba(18, 30, 27, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(8px);
+}
+
+#controls button {
+  min-width: 96px;
+  padding: 10px 18px;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  color: inherit;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+#controls button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+#controls button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+#controls .toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+  font-size: 15px;
+  cursor: pointer;
+  user-select: none;
+}
+
+#controls .toggle input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: #8cc4e4;
+  cursor: pointer;
+}
+
+#info-dialog {
+  width: min(640px, calc(100vw - 32px));
+  max-height: min(80vh, 760px);
+  padding: 0;
+  color: #e6e9f5;
+  background: rgba(16, 26, 24, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 16px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5);
+  line-height: 1.55;
+}
+
+#info-dialog::backdrop {
+  background: rgba(5, 10, 9, 0.6);
+  backdrop-filter: blur(3px);
+}
+
+/* The body fills the dialog, so a click whose target is the dialog itself
+   can only be on the backdrop. */
+.dialog-body {
+  padding: 24px 28px 28px;
+}
+
+.dialog-body > :last-child {
+  margin-bottom: 0;
+}
+
+#info-dialog h2 {
+  margin-top: 4px;
+  margin-bottom: 12px;
+  font-size: 22px;
+  color: #8cc4e4;
+}
+
+#info-dialog h3 {
+  margin-top: 22px;
+  margin-bottom: 8px;
+  font-size: 16px;
+}
+
+#info-dialog p,
+#info-dialog ul {
+  font-size: 15px;
+  color: rgba(230, 233, 245, 0.85);
+}
+
+#info-dialog ul {
+  padding-left: 20px;
+}
+
+#info-dialog li + li {
+  margin-top: 8px;
+}
+
+#info-dialog strong {
+  color: #e6e9f5;
+}
+
+.dialog-close {
+  position: sticky;
+  top: 0;
+  float: right;
+  margin: -12px -16px 0 12px;
+}
+
+.dialog-close button {
+  width: 36px;
+  height: 36px;
+  font-size: 24px;
+  line-height: 1;
+  color: inherit;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.dialog-close button:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+#controls #sway[aria-pressed='true'] {
+  color: #1a252a;
+  background: linear-gradient(#efe690, #c3c236);
+  border-color: #e3da6e;
+}
+
+#controls #play {
+  background: rgba(140, 196, 228, 0.22);
+  border-color: rgba(140, 196, 228, 0.5);
+}
+
+#legend {
+  position: fixed;
+  top: 24px;
+  right: 32px;
+  width: 160px;
+  padding: 8px 10px;
+  font-size: 12px;
+  color: rgba(230, 233, 245, 0.75);
+  background: rgba(18, 30, 27, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  pointer-events: none;
+}
+
+#legend .bar {
+  height: 10px;
+  margin: 4px 0;
+  border-radius: 5px;
+}
+
+#legend .labels {
+  display: flex;
+  justify-content: space-between;
+}
+
+#info-dialog kbd {
+  padding: 1px 5px;
+  font: inherit;
+  font-size: 13px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 4px;
+}
+
+/* Arrow pads: slide on the left, tilt and spin on the right. */
+.pad {
+  position: fixed;
+  bottom: 28px;
+  display: grid;
+  grid-template-columns: repeat(3, 52px);
+  grid-template-rows: 18px repeat(3, 52px);
+  gap: 6px;
+  padding: 10px;
+  border-radius: 16px;
+  background: rgba(18, 30, 27, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(8px);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#move-pad {
+  left: 28px;
+}
+
+#rotate-pad {
+  right: 28px;
+}
+
+.pad-label {
+  grid-column: 1 / 4;
+  grid-row: 1;
+  text-align: center;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(230, 233, 245, 0.6);
+}
+
+.pad button {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  color: #d8e6ea;
+  /* Slate, like the stones. */
+  background: linear-gradient(#3a4d56, #22303a);
+  border: 1px solid rgba(143, 164, 170, 0.35);
+  border-radius: 12px;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.pad button svg {
+  width: 26px;
+  height: 26px;
+  fill: currentColor;
+}
+
+.pad button svg .arc {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+}
+
+.pad button:hover {
+  border-color: rgba(143, 164, 170, 0.7);
+}
+
+/* Moss on press. */
+.pad button.active {
+  color: #1a252a;
+  background: linear-gradient(#d8d45a, #8ea331);
+  border-color: #e3da6e;
+}
+
+.pad .up {
+  grid-column: 2;
+  grid-row: 2;
+}
+.pad .left {
+  grid-column: 1;
+  grid-row: 3;
+}
+.pad .right {
+  grid-column: 3;
+  grid-row: 3;
+}
+.pad .down {
+  grid-column: 2;
+  grid-row: 4;
+}
+.pad .spin-left {
+  grid-column: 1;
+  grid-row: 4;
+}
+.pad .spin-right {
+  grid-column: 3;
+  grid-row: 4;
+}
+
+@media (max-width: 900px) {
+  .pad {
+    bottom: 110px;
+    grid-template-columns: repeat(3, 44px);
+    grid-template-rows: 16px repeat(3, 44px);
+    gap: 5px;
+    padding: 8px;
+  }
+  #move-pad {
+    left: 16px;
+  }
+  #rotate-pad {
+    right: 16px;
+  }
+}
+
+@media (max-width: 720px) {
+  #controls {
+    flex-wrap: wrap;
+    justify-content: center;
+    width: calc(100vw - 32px);
+  }
+}
+
+@media (max-width: 480px) {
+  #controls {
+    bottom: 16px;
+    gap: 8px;
+    padding: 8px;
+  }
+
+  #legend {
+    top: 12px;
+    right: 16px;
+    width: 130px;
+  }
+
+  #controls button {
+    min-width: 0;
+    padding: 9px 12px;
+  }
+
+  .dialog-body {
+    padding: 20px 18px 22px;
+  }
+}
