@@ -67,8 +67,10 @@ The 2D sim's **Flow** and **Surge** controls are gone, because the tank is seale
 ```
 
 - **Cube:** 1.0 m on a side (the scene reads as a miniature, but the physics runs at this real scale so the water behaves like water in a 1 m tank). Four glass walls and a glass lid, and a slate floor. The glass is drawn only as faint painted edges and a hint of reflection, so the water is fully visible.
-- **Stones:** 3–4 default boulders of different footprints and heights, fixed to the cube's floor, so they tilt and move with it.
-- **Water:** fills about 30% of the cube (≈ 0.3 m deep when level).
+- **Wrecked ship:** the rusting boat from `docs/img_1.png`, lying through the middle of the tank, bow to the right, pitched bow-up with its bow clear of the water and its stern sunk (see [The wrecked ship](#the-wrecked-ship)).
+- **Stones:** 3 boulders of different footprints and heights around the ship, fixed to the cube's floor, so they tilt and move with it.
+- **Water:** 18 cm deep when level (about 6,700 particles), so the ship's stern is awash and its bow and wheelhouse stand clear of the surface.
+- **Sway:** a glowing gravity source in the sky swings from far left to far right and back, sloshing the water (see [Swaying gravity source](#swaying-gravity-source)).
 - **Ground:** the cube floats a little above a painted patch of island ground (slate and moss), high enough that it can turn in any direction without touching. A soft shadow on the ground shows where it is.
 
 ### Arrows
@@ -139,6 +141,12 @@ The cube's pose is animated in the worker, so each substep sees the exact motion
 
 `motion.ts` is pure (numbers in, numbers out) and unit tested.
 
+### Swaying gravity source
+
+A second source of gravity (`src/sway.ts`) keeps the water moving even when nobody touches the arrows. It sits in the sky behind the cube (0.35 m above its home, 1.5 m behind) and swings along x as `2 m · sin(2πt / 2.5 s)`. The water feels a constant 3 m/s² pull toward it, added to gravity in world space before the rotation into the cube's frame, so "down" rocks about ±17° from side to side.
+
+The tank's slowest slosh takes about 1.25 s, so a 2.5 s swing drives it at half its natural rate: the water climbs 25–28 cm higher on one wall than the other without building up without limit. The **Sway** button (on by default) fades the pull in or out over about 0.6 s so switching never jolts the water. The source is drawn as a soft warm glow in the backdrop light's tone; the tilt-shift blurs it into an orb. Its clock only runs while the water does.
+
 ### Equations
 
 Unchanged from the 2D sim, with `u = (u, v, w)` and the body force above in place of `g`:
@@ -183,7 +191,7 @@ The 2D stages, minus the inlet and outflow, each with a third axis:
 | Cube | 1.0 m | Inside the one-cell walls: 0.9 m |
 | Cell size h | 5 cm | 20 × 20 × 20 = 8,000 cells. 2.5 cm (as in 2D) would be 8× the cells and particles. |
 | Particle radius | 0.25 h (1.25 cm) | 8 particles per full cell |
-| Water | 30% of the inside volume | ≈ 14,000 particles |
+| Water | 18 cm deep | ≈ 6,700 particles |
 | Max particles | 20,000 | Headroom for the fill level to be tuned |
 | Timestep | 1/60 s, ≤ 3 CFL substeps at 2 cells | Same rule as 2D |
 | Tap | 15 cm or 15° over 0.3 s | Minimum-jerk |
@@ -208,6 +216,8 @@ The plan to close the gap, in order:
 
 Phase 0 exists to replace these estimates with measured numbers before the rest of the work is built on them.
 
+Measurements and every optimization since are logged in [`performance.md`](performance.md).
+
 **Phase 0 result (2026-09-30, `npm run bench`, Node on the development laptop):** the default scene while the tank is tipped back and forth.
 
 | Cell size | Grid | Particles | Step (1/60 s), median | p90 |
@@ -216,6 +226,8 @@ Phase 0 exists to replace these estimates with measured numbers before the rest 
 | 4 cm | 25³ | 21,725 | 23.1 ms | 24.6 ms |
 
 The estimate above was pessimistic: at h = 5 cm a step fits comfortably in a 16.7 ms frame, so CPU-in-a-worker is enough for phase 1 and WebGPU stays in phase 2. 4 cm is too slow for 60 Hz on the CPU. The stones and the 27 cm fill give about 10,000 particles, not 14,000.
+
+**After optimizing the separation pass (2026-09-30):** a profile showed the particle push-apart pass took 66% of each step, far more than the pressure solve (5%). Sorting particles by hash cell every step (so neighbours are adjacent in memory and each row of three cells is one run) and handling each close pair once brought a step to **6.7–7.5 ms at 5 cm** and **14.5–16 ms at 4 cm**. Each particle now carries a fixed random seed through the reordering, so its brush stroke doesn't change tone. Dropping to one separation pass would save another 1.6 ms, but overlapping particle pairs rise by 60% (clumpier water), so it stays at two.
 
 ### Worker messaging
 
@@ -256,7 +268,7 @@ The style is fixed by the 2D sim and its reference painting (`docs/img.png`). Th
 Rules that keep 3D from drifting away from the painting:
 
 - **Painted, not lit.** Stones and water use their painted colors directly (unlit or nearly unlit materials). Realistic lighting, specular highlights and hard shadows would pull the colors away from the palette and make it look like a 3D render instead of a painting. Shading is painted into the textures (light toward the top, dark at the base), as in 2D.
-- **No new hues.** Every color on screen comes from the tables above. The tilt-shift grade changes saturation and contrast, never hue. Red stays reserved for an invalid box being drawn.
+- **No new hues.** Every color on screen comes from the tables above, or, for the wrecked ship, from its own reference painting (below). The tilt-shift grade changes saturation and contrast, never hue. Red stays reserved for an invalid box being drawn.
 - **Green is only on top.** Moss sits on the top faces of the boulders and the top edge of their sides, in the cube's frame. It stays on top of the stone as the cube tilts, like real moss would. The cube floor and walls are bare slate or glass.
 - **Style check:** a level, side-on view of the default scene is compared by eye against a 2D sim screenshot at each phase. If they don't look like the same painting, that's a bug.
 
@@ -300,6 +312,29 @@ Speed is measured **in the cube's frame**, so water resting in the tank stays bl
 - **Lighting:** none beyond the painted shading: stone and water materials are unlit (`MeshBasicMaterial` and the custom stroke shader). Sides facing away from the painted light direction are darkened slightly in their textures to give the stones volume.
 - **Box being drawn:** a dashed white wireframe with a faint fill; red when invalid.
 
+### The wrecked ship
+
+The rusting boat from the second reference painting (`docs/img_1.png`), built procedurally in three.js (`src/render/ship.ts`) and painted with the same brush strokes as the stones (`paintHull`, `paintDeck`, `paintHouse` in `src/paint.ts`).
+
+| Part | Model | Paint (from `docs/img_1.png`) |
+| --- | --- | --- |
+| Hull | Lofted from cross-sections: flat bottom, round bilge, near-vertical sides; full width through a long middle and after section, curving in over the last 21 cm to a raked bow; the deck sheers up toward the bow and the keel curves up into the forefoot. 66 cm long, 19 cm wide. | Pale teal (`#a8d5c8` family) flaking to orange rust (`#d9893a` family), dark rust (`#5a3b26` family) below the old waterline, rust streaks down from the rail, five portholes weeping rust |
+| Deck | A strip between the two deck edges, closing at the bow; a long open after deck behind the houses | Mostly teal, worn through to rust in patches |
+| Deckhouse and wheelhouse | Two stacked boxes just aft of midships | Weathered white (`#e6ede8` family) with rust streaks; dark windows on the wheelhouse front and sides, two on the deckhouse sides; white roofs, so the wheelhouse reads white from the high camera |
+| Railings | Rusted posts and rails along the after deck, a few posts bent or missing | Rust `#7a4a2a` |
+| Mast | Thin pole on the wheelhouse roof with a crossbar, leaning a little | Pale `#b8c8c0`, rust crossbar |
+
+The wreck lies where it came to rest: listed 4° to one side, then pitched 15° bow-up about the foot of its stern, so the bow is clear of the still water and the stern is awash.
+
+**Collision: a signed distance field, not boxes.** The solver's original obstacles are axis-aligned boxes, which can't follow a curved, tilted hull: a staircase of boxes catches the water on its steps and costs more with every box. Instead, the ship's shape lives in `src/ship.ts` as an exact inside test (`insideShip`), computed from the same hull formula the renderer draws and the same list-then-pitch transform, so the two can't drift apart. When the simulation starts, that test is baked into a signed distance field (`SolidField` in `src/fluid/sdf.ts`): sampled at 1 cm voxels around the ship, then turned into exact distances by a separable Euclidean distance transform (Felzenszwalb & Huttenlocher). Baking takes about 100 ms, once.
+
+- **Particles:** each step, a particle closer to the surface than its radius is pushed out along the surface normal (the field's gradient) and loses any velocity heading into the surface. A particle that moved more than a radius has its path checked at a few points, so fast water can't skip through the thin bow. The cost is one field lookup per particle, however complex the shape.
+- **Pressure solve:** grid cells whose centers are inside the field count as solid, like cells inside a stone.
+- **The wedge under the stern:** where the pitched hull meets the floor, the gap is thinner than a particle. Left open, particles got trapped between the hull pushing down and the floor pushing up, and ended up inside the hull. Gaps thinner than 2.5 cm under the hull are filled in the collision shape (`shipSolid`); water couldn't be there anyway.
+- **Not colliding:** the mast and railings, which are thinner than a particle.
+
+Stones are still boxes; any shape could now be baked into the same field instead. A finer next step is fractional solid faces in the pressure solve (the fraction of each cell face that's open), so the water glides along the hull instead of seeing it as 5 cm cells.
+
 ### Rendering stack
 
 Use **three.js** for the 3D scene (camera, meshes, textures, raycasting, render targets for the tilt-shift passes) and a custom `ShaderMaterial` on a `THREE.Points` object for the water strokes. The 2D sim avoided three.js because a 2D particle field didn't need it. In 3D, the camera, picking, render targets and later the screen-space surface pass would otherwise mean rewriting a large part of three.js by hand. It's the only new runtime dependency. The arrow pads, control bar, legend and dialog stay plain HTML and CSS, as in the 2D sim.
@@ -332,11 +367,15 @@ src/
   config.ts              cube, grid, particles, fill, motion, stones, color, tilt-shift, audio
   sim.worker.ts          owns CubeMotion + WaterSim3; step/reset/level/setBoxes messages
   motion.ts              arrow commands → minimum-jerk moves and turns; pose, A, ω, α; bounds
+  sway.ts                the swaying gravity source: position, pull, fade
+  ship.ts                the wrecked ship's shape, pose and inside test (shared by sim and renderer)
+  clock.ts               wall-clock time → fixed steps for the worker's own clock
   fluid/
     flip3.ts             3D MAC grid, particle storage (stride 3), spatial hash,
                          separation, trilinear P2G/G2P, red-black pressure solve
     sim3.ts              WaterSim3: one step of the tank, body force, CFL substeps
-    boundaries3.ts       swept AABB collisions (6 faces) against walls and stones
+    boundaries3.ts       swept AABB collisions (6 faces) against walls and stones; SDF collisions against the ship
+    sdf.ts               signed distance field: bake any inside test, sample, surface normal
     stats3.ts            display speeds, mean and slosh speed, impacts by screen column
   boxes3.ts              Box3 type, footprint + height → box, snap, clip, min size, cap, undo
   pick.ts                pointer ray → plane intersection in the cube's frame (pure math)
@@ -346,6 +385,7 @@ src/
     scene.ts             three.js scene, fixed camera, zoom, resize
     water.ts             Points + stroke ShaderMaterial, buffer uploads
     stones.ts            boulder meshes and painted face textures, cached per box
+    ship.ts              the wrecked ship: lofted hull, deck, houses, railings, mast
     cube.ts              glass edges and sheen, slate floor, shadow
     ground.ts            painted island ground and backdrop plane
     tiltshift.ts         blur pyramid, focus band + depth blur, grade, vignette
@@ -425,6 +465,8 @@ flowchart LR
 ## Decisions made
 
 - The simulation runs in a sealed 1 m glass cube with stones fixed to its floor. No inflow or outflow; Flow and Surge are dropped.
+- The wrecked ship from `docs/img_1.png` lies in the middle of the tank, pitched bow-up out of 18 cm of water; the water collides with its exact shape through a signed distance field.
+- A swaying gravity source sloshes the water; on by default, with a Sway toggle.
 - Arrows rotate and move the cube, and the water responds physically. The solver runs in the cube's frame, and the motion enters as a body force (tilted gravity, the tank's acceleration, and the Euler, centrifugal and Coriolis terms).
 - Tilt-shift style: fixed high camera, sharp focus band on the cube, blur above and below and with depth, boosted saturation and contrast.
 - Keep FLIP/PIC on a staggered MAC grid, ported from the 2D `flip.ts`.

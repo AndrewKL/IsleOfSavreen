@@ -20,7 +20,8 @@ npm install
 npm run dev       # start the dev server (http://localhost:5173)
 npm test          # run unit tests (Vitest)
 npm run bench     # time a simulation step of the default scene
+npm run profile   # time each stage of a step
 npm run build     # typecheck and build static files into dist/
 ```
 
-See [`docs/design.md`](docs/design.md) for the design.
+See [`docs/design.md`](docs/design.md) for the design and [`docs/performance.md`](docs/performance.md) for measurements and optimizations.

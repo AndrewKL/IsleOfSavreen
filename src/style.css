@@ -240,6 +240,20 @@ body {
   border-color: rgba(140, 196, 228, 0.5);
 }
 
+/* Local dev only (see main.ts). */
+#perf {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  padding: 4px 8px;
+  font: 12px ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: rgba(230, 233, 245, 0.85);
+  background: rgba(12, 20, 20, 0.6);
+  border-radius: 6px;
+  pointer-events: none;
+  z-index: 10;
+}
+
 #legend {
   position: fixed;
   top: 24px;

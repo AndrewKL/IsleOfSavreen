@@ -1,4 +1,5 @@
 import type { Box3 } from '../boxes3';
+import type { SolidField } from './sdf';
 
 // FLIP/PIC fluid on a staggered 3D MAC grid, in the cube's own frame. Cell
 // (i, j, k) spans [i·h, (i+1)·h] × [j·h, (j+1)·h] × [k·h, (k+1)·h]; u[i, j, k]
@@ -78,6 +79,15 @@ export class FlipFluid3 {
   readonly startVel: Float32Array;
   /** Smoothed speed used for coloring. */
   readonly displaySpeed: Float32Array;
+  /**
+   * A fixed random number per particle, 0 to 1, that travels with it when
+   * particles are reordered. The renderer uses it to vary each brush stroke.
+   */
+  readonly seed: Float32Array;
+  private seedCounter = 0;
+  /** Scratch space for reordering particles. */
+  private readonly scratch3: Float32Array;
+  private readonly scratch1: Float32Array;
 
   private readonly pInvSpacing: number;
   private readonly pNum: number;
@@ -86,6 +96,8 @@ export class FlipFluid3 {
   private readonly cellParticleIds: Int32Array;
 
   boxes: readonly Box3[] = [];
+  /** Solids of any shape (the wrecked ship), as a signed distance field; null for none. */
+  solid: SolidField | null = null;
 
   constructor(o: FluidOptions) {
     this.h = o.cellSize;
@@ -120,6 +132,9 @@ export class FlipFluid3 {
     this.prevPos = new Float32Array(3 * m);
     this.startVel = new Float32Array(3 * m);
     this.displaySpeed = new Float32Array(m);
+    this.seed = new Float32Array(m);
+    this.scratch3 = new Float32Array(3 * m);
+    this.scratch1 = new Float32Array(m);
 
     this.pInvSpacing = 1 / (2.2 * this.r);
     this.pNum = Math.floor(this.size * this.pInvSpacing) + 1;
@@ -147,6 +162,7 @@ export class FlipFluid3 {
     this.vel[a] = this.startVel[a] = vx;
     this.vel[a + 1] = this.startVel[a + 1] = vy;
     this.vel[a + 2] = this.startVel[a + 2] = vz;
+    this.seed[i] = hash01(++this.seedCounter + 0.123);
     this.displaySpeed[i] = Math.hypot(vx, vy, vz);
     return true;
   }
@@ -172,6 +188,7 @@ export class FlipFluid3 {
 
   private insideBox(x: number, y: number, z: number): boolean {
     const r = this.r;
+    if (this.solid && this.solid.sample(x, y, z) < r) return true;
     for (const b of this.boxes) {
       if (x > b.x0 - r && x < b.x1 + r && y > b.y0 - r && y < b.y1 + r && z > b.z0 - r && z < b.z1 + r) return true;
     }
@@ -179,6 +196,12 @@ export class FlipFluid3 {
   }
 
   /** Replace the obstacles and rebuild the solid mask. The six walls are always solid. */
+  /** Replace the shaped solids (a signed distance field) and rebuild the solid mask. */
+  setSolid(solid: SolidField | null): void {
+    this.solid = solid;
+    this.setBoxes(this.boxes);
+  }
+
   setBoxes(boxes: readonly Box3[]): void {
     this.boxes = boxes;
     const { numX, numY, numZ, h, s } = this;
@@ -199,6 +222,17 @@ export class FlipFluid3 {
       const k0 = Math.max(0, Math.ceil(b.z0 / h - 0.5));
       const k1 = Math.min(numZ - 1, Math.floor(b.z1 / h - 0.5));
       for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) for (let k = k0; k <= k1; k++) s[this.index(i, j, k)] = 0;
+    }
+    // Shaped solids: a cell is solid if its center is inside.
+    const field = this.solid;
+    if (field) {
+      for (let i = 1; i < numX - 1; i++) {
+        for (let j = 1; j < numY - 1; j++) {
+          for (let k = 1; k < numZ - 1; k++) {
+            if (field.sample((i + 0.5) * h, (j + 0.5) * h, (k + 0.5) * h) < 0) s[this.index(i, j, k)] = 0;
+          }
+        }
+      }
     }
     // Faces touching a solid cell carry the obstacle's velocity, which is zero in the cube's frame.
     const nYZ = numY * numZ;
@@ -265,34 +299,21 @@ export class FlipFluid3 {
     }
   }
 
-  /** Push overlapping particles apart so the water keeps an even density. */
+  /**
+   * Push overlapping particles apart so the water keeps an even density.
+   *
+   * Particles are first sorted by spatial-hash cell, so each cell's particles
+   * sit next to each other in memory and neighbours are found with no
+   * indirection, and each close pair is handled once, from its lower index.
+   */
   pushApart(iterations: number): void {
-    const { pos, pNum, pInvSpacing, numCellParticles, firstCellParticle, cellParticleIds } = this;
+    const { pos, pNum, pInvSpacing, firstCellParticle } = this;
     const n = this.numParticles;
-    const pCells = pNum * pNum * pNum;
-    const cellOf = (i: number) => {
-      const xi = clamp(Math.floor(pos[3 * i] * pInvSpacing), 0, pNum - 1);
-      const yi = clamp(Math.floor(pos[3 * i + 1] * pInvSpacing), 0, pNum - 1);
-      const zi = clamp(Math.floor(pos[3 * i + 2] * pInvSpacing), 0, pNum - 1);
-      return (xi * pNum + yi) * pNum + zi;
-    };
-
-    numCellParticles.fill(0);
-    for (let i = 0; i < n; i++) numCellParticles[cellOf(i)]++;
-    let first = 0;
-    for (let c = 0; c < pCells; c++) {
-      first += numCellParticles[c];
-      firstCellParticle[c] = first;
-    }
-    firstCellParticle[pCells] = first;
-    for (let i = 0; i < n; i++) {
-      const c = cellOf(i);
-      firstCellParticle[c]--;
-      cellParticleIds[firstCellParticle[c]] = i;
-    }
+    this.sortByCell();
 
     const minDist = 2 * this.r;
     const minDist2 = minDist * minDist;
+    const nn = pNum * pNum;
     for (let iter = 0; iter < iterations; iter++) {
       for (let i = 0; i < n; i++) {
         const a = 3 * i;
@@ -307,35 +328,86 @@ export class FlipFluid3 {
         const z1 = Math.min(pzi + 1, pNum - 1);
         for (let xi = x0; xi <= x1; xi++) {
           for (let yi = y0; yi <= y1; yi++) {
-            for (let zi = z0; zi <= z1; zi++) {
-              const c = (xi * pNum + yi) * pNum + zi;
-              const end = firstCellParticle[c + 1];
-              for (let q = firstCellParticle[c]; q < end; q++) {
-                const id = cellParticleIds[q];
-                if (id === i) continue;
-                const b = 3 * id;
-                let dx = pos[b] - pos[a];
-                let dy = pos[b + 1] - pos[a + 1];
-                let dz = pos[b + 2] - pos[a + 2];
-                const d2 = dx * dx + dy * dy + dz * dz;
-                if (d2 > minDist2 || d2 === 0) continue;
-                const d = Math.sqrt(d2);
-                const sc = (0.5 * (minDist - d)) / d;
-                dx *= sc;
-                dy *= sc;
-                dz *= sc;
-                pos[a] -= dx;
-                pos[a + 1] -= dy;
-                pos[a + 2] -= dz;
-                pos[b] += dx;
-                pos[b + 1] += dy;
-                pos[b + 2] += dz;
-              }
+            // Cells along z are consecutive, so their particles form one run.
+            const row = xi * nn + yi * pNum;
+            const end = firstCellParticle[row + z1 + 1];
+            // Each pair once: only partners after i.
+            for (let id = Math.max(firstCellParticle[row + z0], i + 1); id < end; id++) {
+              const b = 3 * id;
+              let dx = pos[b] - pos[a];
+              let dy = pos[b + 1] - pos[a + 1];
+              let dz = pos[b + 2] - pos[a + 2];
+              const d2 = dx * dx + dy * dy + dz * dz;
+              if (d2 > minDist2 || d2 === 0) continue;
+              const d = Math.sqrt(d2);
+              const sc = (0.5 * (minDist - d)) / d;
+              dx *= sc;
+              dy *= sc;
+              dz *= sc;
+              pos[a] -= dx;
+              pos[a + 1] -= dy;
+              pos[a + 2] -= dz;
+              pos[b] += dx;
+              pos[b + 1] += dy;
+              pos[b + 2] += dz;
             }
           }
         }
       }
     }
+  }
+
+  /**
+   * Counting-sort the particles by spatial-hash cell, carrying every
+   * per-particle array along. Afterwards cell c holds particles
+   * firstCellParticle[c] to firstCellParticle[c + 1] − 1.
+   */
+  private sortByCell(): void {
+    const { pos, pNum, pInvSpacing, numCellParticles, firstCellParticle, cellParticleIds } = this;
+    const n = this.numParticles;
+    const pCells = pNum * pNum * pNum;
+    const cellOf = (i: number) => {
+      const xi = clamp(Math.floor(pos[3 * i] * pInvSpacing), 0, pNum - 1);
+      const yi = clamp(Math.floor(pos[3 * i + 1] * pInvSpacing), 0, pNum - 1);
+      const zi = clamp(Math.floor(pos[3 * i + 2] * pInvSpacing), 0, pNum - 1);
+      return (xi * pNum + yi) * pNum + zi;
+    };
+
+    numCellParticles.fill(0);
+    for (let i = 0; i < n; i++) numCellParticles[cellOf(i)]++;
+    let first = 0;
+    for (let c = 0; c < pCells; c++) {
+      firstCellParticle[c] = first;
+      first += numCellParticles[c];
+    }
+    firstCellParticle[pCells] = first;
+    // cellParticleIds[i] = where particle i goes; stable within a cell.
+    for (let i = 0; i < n; i++) {
+      const c = cellOf(i);
+      cellParticleIds[i] = firstCellParticle[c] + --numCellParticles[c];
+    }
+
+    const move3 = (a: Float32Array) => {
+      const t = this.scratch3;
+      for (let i = 0; i < n; i++) {
+        const d = 3 * cellParticleIds[i];
+        t[d] = a[3 * i];
+        t[d + 1] = a[3 * i + 1];
+        t[d + 2] = a[3 * i + 2];
+      }
+      a.set(t.subarray(0, 3 * n));
+    };
+    const move1 = (a: Float32Array) => {
+      const t = this.scratch1;
+      for (let i = 0; i < n; i++) t[cellParticleIds[i]] = a[i];
+      a.set(t.subarray(0, n));
+    };
+    move3(this.pos);
+    move3(this.vel);
+    move3(this.prevPos);
+    move3(this.startVel);
+    move1(this.displaySpeed);
+    move1(this.seed);
   }
 
   /** Mark each cell solid, fluid (holds a particle) or air. */

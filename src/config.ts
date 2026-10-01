@@ -15,13 +15,18 @@ export const CONFIG = {
     max: 20000,
   },
   // Water resting on the floor when the page loads, as a height above the floor (m).
+  // Shallow enough that the wrecked ship's deck is awash and its wheelhouse
+  // stands clear, as in the painting it comes from.
   water: {
-    depth: 0.27,
+    depth: 0.18,
   },
   sim: {
     gravity: -9.81,
     dt: 1 / 60,
-    maxStepsPerFrame: 2,
+    // The worker runs on its own clock, ticking about every tickMs. After a
+    // stall it catches up at most this many steps, then lets the time go.
+    tickMs: 4,
+    maxCatchUpSteps: 4,
     // Extra substeps when the fastest particle would move more than cflCells
     // cells. Collisions trace each particle's path, so fast water can't tunnel.
     cflCells: 2,
@@ -70,10 +75,11 @@ export const CONFIG = {
   },
   stones: {
     // Axis-aligned in the cube's frame, on the 5 cm grid, resting on the floor (y = 0.05).
+    // Placed around the wrecked ship, which lies along x through the middle (see ship.ts).
     defaults: [
-      { x0: 0.15, y0: 0.05, z0: 0.55, x1: 0.4, y1: 0.35, z1: 0.8 },
-      { x0: 0.55, y0: 0.05, z0: 0.2, x1: 0.75, y1: 0.5, z1: 0.4 },
-      { x0: 0.6, y0: 0.05, z0: 0.6, x1: 0.85, y1: 0.25, z1: 0.85 },
+      { x0: 0.1, y0: 0.05, z0: 0.1, x1: 0.35, y1: 0.3, z1: 0.35 },
+      { x0: 0.55, y0: 0.05, z0: 0.1, x1: 0.75, y1: 0.5, z1: 0.3 },
+      { x0: 0.75, y0: 0.05, z0: 0.72, x1: 0.9, y1: 0.25, z1: 0.9 },
     ],
     minSize: 0.1,
     maxUser: 8,

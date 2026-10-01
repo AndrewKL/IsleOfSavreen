@@ -270,3 +270,138 @@ export function paintGround(size: number, seed: number): HTMLCanvasElement {
   ctx.fillRect(0, 0, size, size);
   return canvas;
 }
+
+// The wrecked ship (docs/img_1.png): pale teal paint flaking off to orange
+// rust, dark rust below the old waterline, streaks running down from the rail
+// and the portholes, and a weathered white wheelhouse.
+const TEAL = ['#a8d5c8', '#8cc3b6', '#b9e0d4', '#7fb3a8', '#c8e6dc', '#95c9bd'];
+const RUST = ['#d9893a', '#c46a2c', '#e8a458', '#b8582a', '#cf7a34'];
+const RUST_DARK = ['#5a3b26', '#6b4128', '#3f2b1f', '#7a4a2a', '#4d3322'];
+const HOUSE_WHITE = ['#e6ede8', '#d5e2dc', '#f2f5f0', '#c9dad3', '#dfe9e2'];
+
+function newCanvas(w: number, h: number, dpr: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.ceil(w * dpr));
+  canvas.height = Math.max(1, Math.ceil(h * dpr));
+  const ctx = canvas.getContext('2d')!;
+  ctx.scale(dpr, dpr);
+  ctx.lineCap = 'round';
+  return [canvas, ctx];
+}
+
+/** A rust patch: a cluster of orange strokes, with a darker core. */
+function rustPatch(ctx: CanvasRenderingContext2D, r: () => number, cx: number, cy: number, rad: number): void {
+  for (let i = 0; i < rad * 1.6; i++) {
+    const t = r() * Math.PI * 2;
+    const d = Math.sqrt(r()) * rad;
+    const color = d < rad * 0.35 && r() < 0.5 ? pick(r, RUST_DARK) : pick(r, RUST);
+    stroke(ctx, cx + Math.cos(t) * d, cy + Math.sin(t) * d * 0.7, 4 + r() * 9, r() * Math.PI, 2.5 + r() * 4, color, 0.55 + r() * 0.4);
+  }
+}
+
+/** A rust streak running down from (x, y). */
+function drip(ctx: CanvasRenderingContext2D, r: () => number, x: number, y: number, len: number): void {
+  for (let k = 0; k < 3; k++) {
+    stroke(ctx, x + (r() - 0.5) * 3, y + len / 2, len * (0.6 + r() * 0.4), Math.PI / 2 + (r() - 0.5) * 0.12, 1.5 + r() * 2.5, pick(r, RUST), 0.35 + r() * 0.3);
+  }
+}
+
+/**
+ * One side of the hull, `w` (stern → bow, left to right) × `h` (deck edge at
+ * the top, keel at the bottom) CSS pixels at `dpr`.
+ */
+export function paintHull(w: number, h: number, dpr: number, seed: number): HTMLCanvasElement {
+  const [canvas, ctx] = newCanvas(w, h, dpr);
+  const r = rng(seed);
+  ctx.fillStyle = '#8cc3b6';
+  ctx.fillRect(0, 0, w, h);
+  // Teal paint, in long strokes along the hull.
+  for (let i = 0; i < (w * h) / 30; i++) {
+    stroke(ctx, r() * w, r() * h, 8 + r() * 16, (r() - 0.5) * 0.4, 3 + r() * 5, pick(r, TEAL), 0.6 + r() * 0.35);
+  }
+  // Dark rust below the old waterline, ragged where it meets the paint.
+  const water = h * 0.62;
+  for (let i = 0; i < (w * (h - water)) / 14; i++) {
+    const y = water + Math.pow(r(), 0.7) * (h - water) - (r() < 0.2 ? r() * h * 0.12 : 0);
+    stroke(ctx, r() * w, y, 6 + r() * 14, (r() - 0.5) * 0.5, 3 + r() * 5, r() < 0.75 ? pick(r, RUST_DARK) : pick(r, RUST), 0.6 + r() * 0.35);
+  }
+  // Orange rust breaking through the paint, most of it low and toward the ends.
+  const patches = Math.round(w / 28);
+  for (let k = 0; k < patches; k++) {
+    const x = r() * w;
+    const y = h * (0.15 + 0.6 * Math.pow(r(), 0.8));
+    rustPatch(ctx, r, x, y, 8 + r() * 22);
+  }
+  // A rusted rail along the deck edge.
+  for (let x = 0; x < w; x += 4) stroke(ctx, x + r() * 4, 2 + r() * 4, 8 + r() * 8, (r() - 0.5) * 0.2, 3 + r() * 3, pick(r, RUST), 0.8);
+  // Streaks running down from the rail.
+  for (let k = 0; k < w / 14; k++) drip(ctx, r, r() * w, 4, h * (0.1 + r() * 0.35));
+  // Portholes along the middle of the hull, each weeping rust.
+  const holes = 5;
+  for (let k = 0; k < holes; k++) {
+    const x = w * (0.2 + (0.55 * k) / (holes - 1)) + (r() - 0.5) * 6;
+    const y = h * 0.3;
+    const rad = Math.max(3, h * 0.055);
+    drip(ctx, r, x, y + rad, h * (0.15 + r() * 0.2));
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = pick(r, RUST);
+    ctx.beginPath();
+    ctx.arc(x, y, rad * 1.35, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#2a2622';
+    ctx.beginPath();
+    ctx.arc(x, y, rad, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  return canvas;
+}
+
+/** The deck: old teal paint worn through to rust in patches, like the hull. */
+export function paintDeck(w: number, h: number, dpr: number, seed: number): HTMLCanvasElement {
+  const [canvas, ctx] = newCanvas(w, h, dpr);
+  const r = rng(seed);
+  ctx.fillStyle = '#8cc3b6';
+  ctx.fillRect(0, 0, w, h);
+  for (let i = 0; i < (w * h) / 20; i++) {
+    const color = r() < 0.6 ? pick(r, TEAL) : r() < 0.75 ? pick(r, RUST) : pick(r, RUST_DARK);
+    stroke(ctx, r() * w, r() * h, 6 + r() * 12, (r() - 0.5) * 0.3, 3 + r() * 4, color, 0.6 + r() * 0.35);
+  }
+  for (let k = 0; k < Math.max(1, Math.round(w / 50)); k++) rustPatch(ctx, r, r() * w, r() * h, 6 + r() * 10);
+  ctx.globalAlpha = 1;
+  return canvas;
+}
+
+/**
+ * A wall of the deckhouse or wheelhouse: weathered white with rust running
+ * down from the roof, and a row of dark windows when `windows` > 0.
+ */
+export function paintHouse(w: number, h: number, dpr: number, seed: number, windows: number): HTMLCanvasElement {
+  const [canvas, ctx] = newCanvas(w, h, dpr);
+  const r = rng(seed);
+  ctx.fillStyle = '#dfe9e2';
+  ctx.fillRect(0, 0, w, h);
+  for (let i = 0; i < (w * h) / 22; i++) {
+    stroke(ctx, r() * w, r() * h, 5 + r() * 10, (r() - 0.5) * 0.4, 2.5 + r() * 4, pick(r, HOUSE_WHITE), 0.6 + r() * 0.35);
+  }
+  // Grime and rust low down, and patches here and there.
+  for (let i = 0; i < w / 3; i++) stroke(ctx, r() * w, h - r() * h * 0.25, 5 + r() * 8, (r() - 0.5) * 0.4, 2 + r() * 3, pick(r, RUST), 0.35 + r() * 0.3);
+  for (let k = 0; k < Math.max(1, Math.round(w / 60)); k++) rustPatch(ctx, r, r() * w, h * (0.3 + r() * 0.6), 5 + r() * 8);
+  if (windows > 0) {
+    const gap = w / (windows * 3 + 1);
+    const ww = gap * 2;
+    for (let k = 0; k < windows; k++) {
+      const x = gap + k * (ww + gap);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = '#26323a';
+      ctx.fillRect(x, h * 0.18, ww, h * 0.42);
+      // A glint of sky on the glass.
+      ctx.fillStyle = 'rgba(185, 220, 239, 0.35)';
+      ctx.fillRect(x + ww * 0.1, h * 0.22, ww * 0.25, h * 0.12);
+      drip(ctx, r, x + ww * (0.2 + r() * 0.6), h * 0.6, h * 0.3);
+    }
+  }
+  for (let k = 0; k < w / 16; k++) drip(ctx, r, r() * w, 2, h * (0.15 + r() * 0.35));
+  ctx.globalAlpha = 1;
+  return canvas;
+}

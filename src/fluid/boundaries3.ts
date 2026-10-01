@@ -1,4 +1,5 @@
 import type { FlipFluid3 } from './flip3';
+import type { SolidField, Vec3 } from './sdf';
 
 // Faces of a box, by the side a particle enters through.
 export const NONE = -1;
@@ -89,8 +90,50 @@ export function collideParticles(f: FlipFluid3): void {
       }
     }
 
+    if (f.solid) collideWithField(f.solid, r, p, q, vel, a);
     clampToTank(q, vel, a, lo, hi);
     for (let k = 0; k < 3; k++) pos[a + k] = q[k];
+  }
+}
+
+const n: Vec3 = [0, 0, 0];
+
+/**
+ * Keep a particle out of a shaped solid. If its path this step crossed into
+ * the solid (a fast particle can't skip through a thin part, like the bow),
+ * it's moved back to the last point on the path that was clear. Then, if it's
+ * closer to the surface than its radius, it's pushed straight out along the
+ * surface normal and loses any velocity heading into the surface.
+ */
+function collideWithField(field: SolidField, r: number, p: Float64Array, q: Float64Array, vel: Float32Array, a: number): void {
+  const dx = q[0] - p[0];
+  const dy = q[1] - p[1];
+  const dz = q[2] - p[2];
+  // Check the path at a few points when the particle moved more than a radius.
+  const steps = Math.min(8, Math.floor(Math.hypot(dx, dy, dz) / r));
+  for (let k = 1; k <= steps; k++) {
+    const u = k / (steps + 1);
+    if (field.sample(p[0] + dx * u, p[1] + dy * u, p[2] + dz * u) < 0) {
+      const back = (k - 1) / (steps + 1);
+      q[0] = p[0] + dx * back;
+      q[1] = p[1] + dy * back;
+      q[2] = p[2] + dz * back;
+      break;
+    }
+  }
+  const d = field.sample(q[0], q[1], q[2]);
+  if (d >= r) return;
+  field.normal(q[0], q[1], q[2], n);
+  if (n[0] === 0 && n[1] === 0 && n[2] === 0) return;
+  const push = r - d;
+  q[0] += n[0] * push;
+  q[1] += n[1] * push;
+  q[2] += n[2] * push;
+  const vn = vel[a] * n[0] + vel[a + 1] * n[1] + vel[a + 2] * n[2];
+  if (vn < 0) {
+    vel[a] -= vn * n[0];
+    vel[a + 1] -= vn * n[1];
+    vel[a + 2] -= vn * n[2];
   }
 }
 

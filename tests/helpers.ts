@@ -101,3 +101,11 @@ export function slope(points: [number, number][]): number {
   }
   return num / den;
 }
+
+/** Whether two boxes overlap (touching faces don't count). */
+export function overlaps3(
+  a: { x0: number; y0: number; z0: number; x1: number; y1: number; z1: number },
+  b: { x0: number; y0: number; z0: number; x1: number; y1: number; z1: number },
+): boolean {
+  return a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1 && a.z0 < b.z1 && b.z0 < a.z1;
+}

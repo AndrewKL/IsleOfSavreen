@@ -5,6 +5,7 @@ import type { Quat, Vec3 } from '../motion';
 import { paintBackdrop } from '../paint';
 import { buildCube } from './cube';
 import { Ground } from './ground';
+import { buildShip } from './ship';
 import { Stones } from './stones';
 import { TiltShift } from './tiltshift';
 import { Water } from './water';
@@ -17,6 +18,7 @@ export interface SceneFrame {
   pos: Float32Array;
   vel: Float32Array;
   colors: Uint8Array;
+  seeds: Float32Array;
   count: number;
   speedScale: number;
   position: Vec3;
@@ -44,6 +46,9 @@ export class IslandRenderer {
   private readonly backdropTexture: THREE.CanvasTexture;
   private readonly target: THREE.Vector3;
   private zoom = 1;
+  /** Set when the view changed (resize, zoom) and the scene should be drawn again even with no new frame. */
+  needsRender = true;
+  private drawn = 0;
 
   constructor(
     container: HTMLElement,
@@ -71,6 +76,7 @@ export class IslandRenderer {
     this.local.position.set(-size / 2, -size / 2, -size / 2);
     this.local.add(buildCube(size, h));
     this.local.add(this.stones.group);
+    this.local.add(buildShip());
     this.water = new Water(cfg.particles.max, cfg.particles.radiusFactor * h);
     this.local.add(this.water.points, this.water.depthPoints);
     this.cube.add(this.local);
@@ -97,6 +103,7 @@ export class IslandRenderer {
     const { zoomMin, zoomMax } = this.cfg.camera;
     this.zoom = Math.min(zoomMax, Math.max(zoomMin, this.zoom * factor));
     this.placeCamera();
+    this.needsRender = true;
   }
 
   private resize(): void {
@@ -114,12 +121,17 @@ export class IslandRenderer {
     this.water.setViewport(h * dpr, w / h);
     paintBackdrop(this.backdrop, w, h, 1);
     this.backdropTexture.needsUpdate = true;
+    this.needsRender = true;
   }
 
   render(f: SceneFrame): void {
+    // The very first draw compiles shaders and uploads textures, and its depth
+    // buffer reaches the tilt-shift pass too late: everything comes out blurred.
+    // Draw once more, so a still scene (which draws nothing further) is sharp.
+    this.needsRender = ++this.drawn < 2;
     this.cube.position.set(...f.position);
     this.cube.quaternion.set(...f.orientation);
-    this.water.update(f.pos, f.vel, f.colors, f.count, f.speedScale);
+    this.water.update(f.pos, f.vel, f.colors, f.seeds, f.count, f.speedScale);
     this.stones.update(f.boxes);
     this.moon.position.set(...f.swayPosition);
     (this.moon.material as THREE.SpriteMaterial).opacity = f.swayLevel;

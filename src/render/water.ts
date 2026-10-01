@@ -7,6 +7,7 @@ import * as THREE from 'three';
 const VERT = /* glsl */ `
 in vec3 a_color;
 in vec3 a_vel;
+in float a_seed;
 uniform float u_size;          // stroke diameter (m)
 uniform float u_viewHeight;    // drawing-buffer height (px)
 uniform float u_aspect;
@@ -15,8 +16,6 @@ out vec3 v_color;
 out vec2 v_dir;
 out float v_stretch;
 out float v_seed;
-
-float hash(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
 
 void main() {
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
@@ -31,7 +30,8 @@ void main() {
   vec2 dir = length(d) > 1e-6 ? normalize(d) : vec2(1.0, 0.0);
   // Slow water gets short horizontal dabs, like the surface of a pool.
   v_dir = normalize(dir * speed + vec2(0.15 * u_speedScale, 0.0));
-  v_seed = hash(float(gl_VertexID));
+  // Fixed per particle, so a stroke keeps its tone as particles are reordered.
+  v_seed = a_seed;
 
   // World diameter → pixels at this depth, with room to stretch inside the point sprite.
   float px = u_size * projectionMatrix[1][1] * 0.5 * u_viewHeight / -mv.z;
@@ -81,6 +81,7 @@ export class Water {
   private readonly pos: THREE.BufferAttribute;
   private readonly vel: THREE.BufferAttribute;
   private readonly color: THREE.BufferAttribute;
+  private readonly seed: THREE.BufferAttribute;
   private readonly uniforms = {
     u_size: { value: 0.03 },
     u_viewHeight: { value: 1 },
@@ -92,7 +93,9 @@ export class Water {
     this.pos = new THREE.BufferAttribute(new Float32Array(maxParticles * 3), 3).setUsage(THREE.DynamicDrawUsage);
     this.vel = new THREE.BufferAttribute(new Float32Array(maxParticles * 3), 3).setUsage(THREE.DynamicDrawUsage);
     this.color = new THREE.BufferAttribute(new Uint8Array(maxParticles * 3), 3, true).setUsage(THREE.DynamicDrawUsage);
+    this.seed = new THREE.BufferAttribute(new Float32Array(maxParticles), 1).setUsage(THREE.DynamicDrawUsage);
     this.geometry.setAttribute('position', this.pos);
+    this.geometry.setAttribute('a_seed', this.seed);
     this.geometry.setAttribute('a_vel', this.vel);
     this.geometry.setAttribute('a_color', this.color);
     this.geometry.setDrawRange(0, 0);
@@ -125,13 +128,14 @@ export class Water {
     this.depthPoints.renderOrder = 2;
   }
 
-  update(pos: Float32Array, vel: Float32Array, colors: Uint8Array, count: number, speedScale: number): void {
+  update(pos: Float32Array, vel: Float32Array, colors: Uint8Array, seeds: Float32Array, count: number, speedScale: number): void {
     (this.pos.array as Float32Array).set(pos.subarray(0, count * 3));
     (this.vel.array as Float32Array).set(vel.subarray(0, count * 3));
     (this.color.array as Uint8Array).set(colors.subarray(0, count * 3));
-    for (const a of [this.pos, this.vel, this.color]) {
+    (this.seed.array as Float32Array).set(seeds.subarray(0, count));
+    for (const a of [this.pos, this.vel, this.color, this.seed]) {
       a.clearUpdateRanges();
-      a.addUpdateRange(0, count * 3);
+      a.addUpdateRange(0, count * a.itemSize);
       a.needsUpdate = true;
     }
     this.geometry.setDrawRange(0, count);

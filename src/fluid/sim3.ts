@@ -1,9 +1,11 @@
 import type { Box3 } from '../boxes3';
 import type { Config } from '../config';
 import { CubeMotion, type Vec3 } from '../motion';
+import { shipBounds, shipSolid } from '../ship';
 import { Sway } from '../sway';
 import { collideParticles } from './boundaries3';
 import { FlipFluid3, type BodyForce } from './flip3';
+import { SolidField } from './sdf';
 import { ImpactTracker, maxSpeed } from './stats3';
 
 /** The whole tank: water, stones and the cube's motion. Free of DOM and audio. */
@@ -33,6 +35,9 @@ export class WaterSim3 {
     this.center = [c, c, c];
     this.motion = new CubeMotion(cfg.motion);
     this.sway = new Sway(cfg.sway, cfg.motion.homeHeight);
+    // The wrecked ship, baked once into a signed distance field at 1 cm.
+    const [lo, hi] = shipBounds();
+    this.fluid.setSolid(SolidField.bake((p) => shipSolid(p, h), lo, hi, 0.01, 0.04));
     this.impacts = new ImpactTracker(cfg.stats.columns, cfg.stats.impactThreshold);
     this.lastStepDt = cfg.sim.dt;
     this.reset();
