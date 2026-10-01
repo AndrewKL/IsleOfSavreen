@@ -14,6 +14,30 @@ export type Vec3 = [number, number, number];
 /** Far from any solid: outside the baked region. */
 const FAR = 1e9;
 
+/**
+ * A solid's inside test, plus any gap between the solid and the floor below
+ * it thinner than `minGap`: an overhang, a rounded edge, or a sunken stern
+ * meeting the floor at a shallow angle. Water can't fit in such a gap anyway,
+ * and leaving it open traps particles between the solid (pushing down) and the
+ * floor (pushing up), so they end up inside the solid.
+ */
+export function withThinGapsFilled(inside: (p: Vec3) => boolean, floor: number, minGap: number): (p: Vec3) => boolean {
+  const q: Vec3 = [0, 0, 0];
+  return (p) => {
+    if (inside(p)) return true;
+    const gap = floor + minGap - p[1];
+    if (gap <= 0) return false;
+    // Solid if the solid is directly above, within the gap.
+    q[0] = p[0];
+    q[2] = p[2];
+    for (let dy = 0.002; dy <= gap; dy += 0.002) {
+      q[1] = p[1] + dy;
+      if (inside(q)) return true;
+    }
+    return false;
+  };
+}
+
 export class SolidField {
   /** Voxel counts along x, y, z. */
   readonly nx: number;
@@ -21,6 +45,9 @@ export class SolidField {
   readonly nz: number;
   /** Signed distance at each voxel center (m), indexed (i * ny + j) * nz + k. */
   readonly dist: Float32Array;
+  /** Corners of the baked region: outside it, everything reads as far from the solid. */
+  readonly lo: Vec3;
+  readonly hi: Vec3;
 
   private constructor(
     /** World position of voxel (0, 0, 0)'s center. */
@@ -32,6 +59,8 @@ export class SolidField {
   ) {
     [this.nx, this.ny, this.nz] = n;
     this.dist = dist;
+    this.lo = [origin[0], origin[1], origin[2]];
+    this.hi = [origin[0] + (this.nx - 1) * h, origin[1] + (this.ny - 1) * h, origin[2] + (this.nz - 1) * h];
   }
 
   /**

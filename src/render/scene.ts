@@ -3,6 +3,8 @@ import type { Box3 } from '../boxes3';
 import type { Config } from '../config';
 import type { Quat, Vec3 } from '../motion';
 import { paintBackdrop } from '../paint';
+import { Boulder } from '../boulder';
+import { buildBoulderMesh } from './boulder';
 import { buildCube } from './cube';
 import { Ground } from './ground';
 import { buildShip } from './ship';
@@ -13,6 +15,14 @@ import { Water } from './water';
 // Colors are painted, not lit, and should reach the screen exactly as the 2D
 // sim's canvases draw them: no color-space conversion anywhere.
 THREE.ColorManagement.enabled = false;
+
+/** Boulders on the ground outside the tank: center x, z, then width, height, depth (m), and seed. */
+const GROUND_BOULDERS: [number, number, number, number, number, number][] = [
+  [-1.65, -0.4, 0.55, 0.38, 0.45, 101],
+  [1.55, -0.95, 0.45, 0.55, 0.4, 202],
+  [-0.95, -1.7, 0.4, 0.28, 0.32, 303],
+  [1.3, 1.15, 0.32, 0.22, 0.3, 404],
+];
 
 export interface SceneFrame {
   pos: Float32Array;
@@ -70,6 +80,10 @@ export class IslandRenderer {
     this.backdropTexture = new THREE.CanvasTexture(this.backdrop);
     this.scene.background = this.backdropTexture;
     this.scene.add(this.ground.group);
+    // Boulders on the island around the tank, clear of where the cube can slide.
+    for (const [x, z, w, h, d, seed] of GROUND_BOULDERS) {
+      this.scene.add(buildBoulderMesh(new Boulder({ x0: x - w / 2, y0: 0, z0: z - d / 2, x1: x + w / 2, y1: h, z1: z + d / 2 }, seed), { moss: 0.5 }));
+    }
 
     const size = cfg.cube.size;
     const h = cfg.grid.cellSize;

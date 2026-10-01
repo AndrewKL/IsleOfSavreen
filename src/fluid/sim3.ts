@@ -1,12 +1,19 @@
+import { Boulder } from '../boulder';
 import type { Box3 } from '../boxes3';
 import type { Config } from '../config';
 import { CubeMotion, type Vec3 } from '../motion';
-import { shipBounds, shipSolid } from '../ship';
+import { insideShip, shipBounds } from '../ship';
 import { Sway } from '../sway';
 import { collideParticles } from './boundaries3';
 import { FlipFluid3, type BodyForce } from './flip3';
-import { SolidField } from './sdf';
+import { SolidField, withThinGapsFilled } from './sdf';
 import { ImpactTracker, maxSpeed } from './stats3';
+
+/** Voxel size of the solids' signed distance fields, and the margin baked around each (m). */
+const FIELD_VOXEL = 0.01;
+const FIELD_MARGIN = 0.04;
+/** Gaps under a solid thinner than this (m), about two particle radii, are filled: water can't fit there. */
+const MIN_GAP = 0.025;
 
 /** The whole tank: water, stones and the cube's motion. Free of DOM and audio. */
 export class WaterSim3 {
@@ -17,6 +24,10 @@ export class WaterSim3 {
   /** The cube's center in its own frame. */
   readonly center: Vec3;
   private boxes: Box3[] = [];
+  /** The wrecked ship's signed distance field, baked once. */
+  private readonly shipField: SolidField;
+  /** Each stone's boulder, baked into a signed distance field, by box; kept so a reset doesn't re-bake. */
+  private readonly boulderFields = new Map<string, SolidField>();
   private fastest = 0;
   /** Length of the most recent substep (s). */
   lastStepDt: number;
@@ -37,7 +48,7 @@ export class WaterSim3 {
     this.sway = new Sway(cfg.sway, cfg.motion.homeHeight);
     // The wrecked ship, baked once into a signed distance field at 1 cm.
     const [lo, hi] = shipBounds();
-    this.fluid.setSolid(SolidField.bake((p) => shipSolid(p, h), lo, hi, 0.01, 0.04));
+    this.shipField = SolidField.bake(withThinGapsFilled(insideShip, h, MIN_GAP), lo, hi, FIELD_VOXEL, FIELD_MARGIN);
     this.impacts = new ImpactTracker(cfg.stats.columns, cfg.stats.impactThreshold);
     this.lastStepDt = cfg.sim.dt;
     this.reset();
@@ -62,12 +73,27 @@ export class WaterSim3 {
     return this.boxes;
   }
 
-  /** Replace the stones, pushing any water inside a new one out of it. */
+  /**
+   * Replace the stones, pushing any water inside a new one out of it. Each
+   * stone box holds a boulder (src/boulder.ts) of that size, and the water
+   * collides with the boulder's real shape, through its signed distance field.
+   */
   setBoxes(boxes: Box3[]): void {
     this.boxes = boxes;
+    const fields = boxes.map((b) => {
+      const key = [b.x0, b.y0, b.z0, b.x1, b.y1, b.z1].join(',');
+      let field = this.boulderFields.get(key);
+      if (!field) {
+        const boulder = Boulder.fromBox(b);
+        const [lo, hi] = boulder.bounds();
+        field = SolidField.bake(withThinGapsFilled((p) => boulder.inside(p), this.fluid.h, MIN_GAP), lo, hi, FIELD_VOXEL, FIELD_MARGIN);
+        this.boulderFields.set(key, field);
+      }
+      return field;
+    });
     const f = this.fluid;
-    f.setBoxes(boxes);
-    // With no motion this step, anything inside a box is pushed out its nearest open face.
+    f.setSolids([this.shipField, ...fields]);
+    // With no motion this step, anything inside a solid is pushed out of it.
     f.beginStep();
     collideParticles(f);
   }

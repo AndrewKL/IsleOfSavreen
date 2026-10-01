@@ -259,8 +259,8 @@ The style is fixed by the 2D sim and its reference painting (`docs/img.png`). Th
 | --- | --- | --- |
 | Water, slow → fast | Deep blue pools lightening to white foam, as short dabs (slow) and long thin strokes (fast) | `#16426b` → `#2c78b0` → `#62a9d6` → `#b9dcef` → `#f7fbfd` (`color.ts` `RAMP_STOPS`) |
 | Water accents | White dabs on some fast strokes; cool teal edge on slow strokes | `vec3(1.0)`, `vec3(0.13, 0.36, 0.42)` (`render.ts` fragment shader) |
-| Stone body | Short, mostly diagonal slate strokes over a dark gradient, light glints near the top, shadow at the base | `SLATE`, `SLATE_LIGHT`, `DARK` (`paint.ts`) |
-| Stone tops | A band of yellow-green moss over the top, creeping a little way down the sides, with pale highlights | `MOSS`, `MOSS_LIGHT` (`paint.ts`) |
+| Stone body | Short, mostly diagonal slate strokes, light glints and dark cracks, with warm ochre-olive weathering; darker toward the base | `SLATE`, `SLATE_LIGHT`, `DARK`, ochre accents (`paintSlateTile` in `paint.ts`) |
+| Stone tops | Moss on everything facing up, thickest on top, toned a little toward olive, with pale highlights | `MOSS`, `MOSS_LIGHT` (`paintMossTile` in `paint.ts`) |
 | Ground and backdrop | Island ground in slate and moss strokes; beyond it the dark forest gradient with warm light from the top | `paintRock` / `paintBackdrop` (`paint.ts`) |
 | Glass | Faint pale strokes along the cube's edges, a thin sheen on faces at grazing angles | Pale slate `SLATE_LIGHT`, low alpha |
 | Grain | SVG-noise paper grain over everything | CSS `#grain` overlay (`style.css`) |
@@ -301,9 +301,7 @@ Speed is measured **in the cube's frame**, so water resting in the tank stays bl
 
 ### Stones, cube and ground
 
-- **Stones:** slate boulders with green tops, not bare cubes. Each is a box mesh with rounded top edges (like the 2D rocks' rounded top corners) and slight vertex noise, seeded from its coordinates so it looks the same every time, that stays inside the box's collision volume. Its textures come from `paintRock` in the 2D `paint.ts`, painted once per face and cached:
-  - **Top face:** covered in moss strokes (`MOSS`, `MOSS_LIGHT`) with a few slate strokes showing through.
-  - **Sides:** slate with the 2D moss band along the top edge, creeping down, so the green reads continuously over the rounded edge from any angle.
+- **Stones:** reusable slate boulders (see [Boulders](#boulders)), one per stone box, each a unique rock seeded from its box.
 - **Cube floor:** bare slate from the same painter (`moss: false`), visible from below when the cube is tipped up.
 - **Glass walls and lid:** transparent, drawn as pale painted strokes along the twelve edges plus a faint sheen (a Fresnel-style alpha on each face) so the cube's shape reads without hiding the water.
 - **Ground:** a painted patch of island below the cube: slate and moss strokes fading out into the backdrop. It is mostly blurred by the tilt-shift, so it sets the mood rather than drawing the eye.
@@ -330,10 +328,19 @@ The wreck lies where it came to rest: listed 4° to one side, then pitched 15° 
 
 - **Particles:** each step, a particle closer to the surface than its radius is pushed out along the surface normal (the field's gradient) and loses any velocity heading into the surface. A particle that moved more than a radius has its path checked at a few points, so fast water can't skip through the thin bow. The cost is one field lookup per particle, however complex the shape.
 - **Pressure solve:** grid cells whose centers are inside the field count as solid, like cells inside a stone.
-- **The wedge under the stern:** where the pitched hull meets the floor, the gap is thinner than a particle. Left open, particles got trapped between the hull pushing down and the floor pushing up, and ended up inside the hull. Gaps thinner than 2.5 cm under the hull are filled in the collision shape (`shipSolid`); water couldn't be there anyway.
+- **The wedge under the stern:** where the pitched hull meets the floor, the gap is thinner than a particle. Left open, particles got trapped between the hull pushing down and the floor pushing up, and ended up inside the hull. Gaps thinner than 2.5 cm under the hull are filled in the collision shape (`withThinGapsFilled` in `sdf.ts`, used for every baked solid); water couldn't be there anyway.
 - **Not colliding:** the mast and railings, which are thinner than a particle.
 
-Stones are still boxes; any shape could now be baked into the same field instead. A finer next step is fractional solid faces in the pressure solve (the fraction of each cell face that's open), so the water glides along the hull instead of seeing it as 5 cm cells.
+The stones use the same mechanism (see [Boulders](#boulders)). Thin gaps under every baked solid are filled the same way. A finer next step is fractional solid faces in the pressure solve (the fraction of each cell face that's open), so the water glides along the hull instead of seeing it as 5 cm cells.
+
+### Boulders
+
+A reusable boulder model, after weathered sea rocks (the reference was a watercolour of a rocky shore: angular, leaning, layered rocks with clefts, ochre weathering and dark, wet bases). Give it the box it should fill and a seed, and it makes a unique rock in that box; the same seed always makes the same rock.
+
+- **Shape** (`Boulder` in `src/boulder.ts`, DOM-free): a radius for every direction from the box's center. A rounded-boxy core (a superellipsoid, boxier in its lower half so the rock spreads into a broad foot), dented by broad and fine seeded lumps, sliced by about twelve flat chipped facets, stepped by horizontal layers, grooved by one or two vertical clefts, sheared so it leans to one side, and cut flat on the box's floor. It never leaves its box. Options: `boxiness`, `lumpiness`, `chips`, `clefts`, `lean`.
+- **Look** (`buildBoulderMesh` in `src/render/boulder.ts`): a finely divided sphere pushed out to the rock's surface, painted with seamless slate and moss tiles projected from the three axes and blended by which way the surface faces (no seams on an irregular shape). Moss covers what faces up; the base darkens like wet rock; a soft painted light fixed to the rock brings out the facets. Option: `moss` (how far down it reaches).
+- **Physics:** each stone's boulder is baked into its own signed distance field (cached, so a reset doesn't re-bake), and the water collides with the rock's real shape. A quick bounding-box check skips any solid a particle isn't near.
+- **Reuse:** four boulders also stand on the island ground around the tank, and a dev-only gallery page (`npm run dev`, then `/boulders.html`) shows a row of seeds and sizes side-on for tuning.
 
 ### Rendering stack
 
@@ -369,6 +376,8 @@ src/
   motion.ts              arrow commands → minimum-jerk moves and turns; pose, A, ω, α; bounds
   sway.ts                the swaying gravity source: position, pull, fade
   ship.ts                the wrecked ship's shape, pose and inside test (shared by sim and renderer)
+  boulder.ts             reusable boulder: shape from a box and a seed, inside test (shared by sim and renderer)
+  gallery.ts             dev-only boulder gallery (boulders.html)
   clock.ts               wall-clock time → fixed steps for the worker's own clock
   fluid/
     flip3.ts             3D MAC grid, particle storage (stride 3), spatial hash,
@@ -384,7 +393,8 @@ src/
   render/
     scene.ts             three.js scene, fixed camera, zoom, resize
     water.ts             Points + stroke ShaderMaterial, buffer uploads
-    stones.ts            boulder meshes and painted face textures, cached per box
+    stones.ts            one boulder mesh per stone box, cached
+    boulder.ts           boulder mesh and its triplanar slate-and-moss shader
     ship.ts              the wrecked ship: lofted hull, deck, houses, railings, mast
     cube.ts              glass edges and sheen, slate floor, shadow
     ground.ts            painted island ground and backdrop plane
@@ -467,6 +477,7 @@ flowchart LR
 - The simulation runs in a sealed 1 m glass cube with stones fixed to its floor. No inflow or outflow; Flow and Surge are dropped.
 - The wrecked ship from `docs/img_1.png` lies in the middle of the tank, pitched bow-up out of 18 cm of water; the water collides with its exact shape through a signed distance field.
 - A swaying gravity source sloshes the water; on by default, with a Sway toggle.
+- Stones are reusable procedural boulders (angular, leaning, layered, slate with moss on top), and the water collides with their real shapes through signed distance fields.
 - Arrows rotate and move the cube, and the water responds physically. The solver runs in the cube's frame, and the motion enters as a body force (tilted gravity, the tank's acceleration, and the Euler, centrifugal and Coriolis terms).
 - Tilt-shift style: fixed high camera, sharp focus band on the cube, blur above and below and with depth, boosted saturation and contrast.
 - Keep FLIP/PIC on a staggered MAC grid, ported from the 2D `flip.ts`.

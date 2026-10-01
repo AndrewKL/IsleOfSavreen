@@ -135,25 +135,6 @@ export function insideShip(p: Vec3): boolean {
   return insideHull(q) || insideHouses(q);
 }
 
-/** Gaps under the hull thinner than this are filled in the collision shape (m): about two particle radii. */
-const MIN_GAP = 0.025;
-
-/**
- * The shape the water collides with: the ship, plus the thin wedge under its
- * sunken stern where the pitched hull meets the floor. That gap is thinner
- * than a particle, so water can't be there anyway, and leaving it open traps
- * particles between the hull (pushing down) and the floor (pushing up).
- * `floor` is the height of the tank floor in the cube's frame.
- */
-export function shipSolid(p: Vec3, floor: number): boolean {
-  if (insideShip(p)) return true;
-  const gap = floor + MIN_GAP - p[1];
-  if (gap <= 0) return false;
-  // Solid if the hull is directly above, within the thin gap.
-  for (let dy = 0.002; dy <= gap; dy += 0.002) if (insideShip([p[0], p[1] + dy, p[2]])) return true;
-  return false;
-}
-
 /** Corners of a box, in the cube's frame, that contains the whole ship. */
 export function shipBounds(): [Vec3, Vec3] {
   const lo: Vec3 = [Infinity, Infinity, Infinity];

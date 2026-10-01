@@ -201,38 +201,6 @@ function gauss(r: () => number): number {
 }
 
 /**
- * Paint the top face of a stone, seen from above: slate showing through a
- * thick carpet of moss. `w` × `h` CSS pixels at `dpr`, seeded like paintRock.
- */
-export function paintMossTop(w: number, h: number, dpr: number, seed: number): HTMLCanvasElement {
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.ceil(w * dpr));
-  canvas.height = Math.max(1, Math.ceil(h * dpr));
-  const ctx = canvas.getContext('2d')!;
-  ctx.scale(dpr, dpr);
-  const r = rng(seed);
-  ctx.fillStyle = '#6f8b2b';
-  ctx.fillRect(0, 0, w, h);
-  ctx.lineCap = 'round';
-  const area = w * h;
-  // A few slate strokes showing through.
-  for (let i = 0; i < area / 160; i++) {
-    stroke(ctx, r() * w, r() * h, 5 + r() * 10, r() * Math.PI, 2.5 + r() * 4, pick(r, SLATE), 0.7);
-  }
-  // Moss over everything: the 2D moss, with darker, shaded moss in the hollows so the top has depth.
-  const shade = ['#4a5a2e', '#5b6a33', '#6f8b2b'];
-  for (let i = 0; i < area / 12; i++) {
-    const color = r() < 0.35 ? pick(r, shade) : pick(r, MOSS);
-    stroke(ctx, r() * w, r() * h, 5 + r() * 12, r() * Math.PI, 2.5 + r() * 4, color, 0.7 + r() * 0.3);
-  }
-  for (let i = 0; i < area / 140; i++) {
-    stroke(ctx, r() * w, r() * h, 3 + r() * 7, r() * Math.PI, 1.5 + r() * 2, pick(r, MOSS_LIGHT), 0.7);
-  }
-  ctx.globalAlpha = 1;
-  return canvas;
-}
-
-/**
  * Paint the patch of island under the cube: slate ground with clumps of moss,
  * darkening toward the edges so it fades into the backdrop.
  */
@@ -402,6 +370,97 @@ export function paintHouse(w: number, h: number, dpr: number, seed: number, wind
     }
   }
   for (let k = 0; k < w / 16; k++) drip(ctx, r, r() * w, 2, h * (0.15 + r() * 0.35));
+  ctx.globalAlpha = 1;
+  return canvas;
+}
+
+/**
+ * Draw a stroke on a tile so it wraps around the edges: a stroke crossing the
+ * right edge carries on at the left, and so on, so the tile repeats with no
+ * seams.
+ */
+function wrappedStroke(ctx: CanvasRenderingContext2D, size: number, x: number, y: number, len: number, angle: number, width: number, color: string, alpha: number): void {
+  const reach = len / 2 + width;
+  for (const ox of [-size, 0, size]) {
+    if (x + ox < -reach || x + ox > size + reach) continue;
+    for (const oy of [-size, 0, size]) {
+      if (y + oy < -reach || y + oy > size + reach) continue;
+      stroke(ctx, x + ox, y + oy, len, angle, width, color, alpha);
+    }
+  }
+}
+
+/**
+ * A seamless tile of slate, `size` pixels square: the 2D rocks' strokes over a
+ * mid slate, with a few light glints and dark cracks. For the boulders.
+ */
+export function paintSlateTile(size: number, seed: number): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const r = rng(seed);
+  ctx.fillStyle = '#2f3f47';
+  ctx.fillRect(0, 0, size, size);
+  ctx.lineCap = 'round';
+  const n = (size * size) / 45;
+  for (let i = 0; i < n; i++) {
+    const angle = -0.6 + r() * 1.2 + (r() < 0.3 ? Math.PI / 2 : 0);
+    wrappedStroke(ctx, size, r() * size, r() * size, 5 + r() * 14, angle, 2.5 + r() * 4.5, pick(r, SLATE), 0.55 + r() * 0.35);
+  }
+  for (let i = 0; i < n * 0.1; i++) {
+    wrappedStroke(ctx, size, r() * size, r() * size, 4 + r() * 8, -0.3 + r() * 0.6, 1.5 + r() * 2.5, pick(r, SLATE_LIGHT), 0.5);
+  }
+  for (let i = 0; i < n * 0.08; i++) {
+    wrappedStroke(ctx, size, r() * size, r() * size, 6 + r() * 12, -0.2 + r() * 0.4, 2 + r() * 3, pick(r, DARK), 0.6);
+  }
+  // Warm weathering, as on sea rocks: patches of ochre and olive over the slate.
+  const OCHRE = ['#7a6638', '#8a7140', '#5e5232', '#6b5a35', '#4d4a2c'];
+  for (let k = 0; k < Math.round(size / 40); k++) {
+    const cx = r() * size;
+    const cy = r() * size;
+    const rad = 15 + r() * 40;
+    for (let i = 0; i < rad * 1.5; i++) {
+      const t = r() * Math.PI * 2;
+      const d = Math.sqrt(r()) * rad;
+      wrappedStroke(ctx, size, cx + Math.cos(t) * d, cy + Math.sin(t) * d, 6 + r() * 12, -0.6 + r() * 1.2, 3 + r() * 4, pick(r, OCHRE), 0.35 + r() * 0.35);
+    }
+  }
+  // Dark cracks, mostly running up and down.
+  for (let i = 0; i < size / 12; i++) {
+    wrappedStroke(ctx, size, r() * size, r() * size, 14 + r() * 30, Math.PI / 2 + (r() - 0.5) * 0.7, 1.2 + r() * 1.8, pick(r, DARK), 0.75);
+  }
+  ctx.globalAlpha = 1;
+  return canvas;
+}
+
+/**
+ * A seamless tile of moss, `size` pixels square, on a transparent background:
+ * clumps of the 2D moss strokes with shaded hollows and pale highlights. Its
+ * alpha is patchy, so the moss's edge on a boulder is ragged rather than a
+ * clean line.
+ */
+export function paintMossTile(size: number, seed: number): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const r = rng(seed);
+  ctx.lineCap = 'round';
+  const shade = ['#4a5a2e', '#5b6a33', '#6f8b2b'];
+  const clumps = Math.round((size * size) / 2500);
+  for (let k = 0; k < clumps; k++) {
+    const cx = r() * size;
+    const cy = r() * size;
+    const rad = 14 + r() * 34;
+    for (let i = 0; i < rad * 3; i++) {
+      const t = r() * Math.PI * 2;
+      const d = Math.sqrt(r()) * rad;
+      const color = r() < 0.3 ? pick(r, shade) : pick(r, MOSS);
+      wrappedStroke(ctx, size, cx + Math.cos(t) * d, cy + Math.sin(t) * d, 5 + r() * 12, r() * Math.PI, 2.5 + r() * 4, color, 0.7 + r() * 0.3);
+    }
+  }
+  for (let i = 0; i < (size * size) / 400; i++) {
+    wrappedStroke(ctx, size, r() * size, r() * size, 3 + r() * 7, r() * Math.PI, 1.5 + r() * 2, pick(r, MOSS_LIGHT), 0.7);
+  }
   ctx.globalAlpha = 1;
   return canvas;
 }

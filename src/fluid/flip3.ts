@@ -96,8 +96,8 @@ export class FlipFluid3 {
   private readonly cellParticleIds: Int32Array;
 
   boxes: readonly Box3[] = [];
-  /** Solids of any shape (the wrecked ship), as a signed distance field; null for none. */
-  solid: SolidField | null = null;
+  /** Solids of any shape (the wrecked ship, the boulders), each a signed distance field. */
+  solids: readonly SolidField[] = [];
 
   constructor(o: FluidOptions) {
     this.h = o.cellSize;
@@ -188,20 +188,20 @@ export class FlipFluid3 {
 
   private insideBox(x: number, y: number, z: number): boolean {
     const r = this.r;
-    if (this.solid && this.solid.sample(x, y, z) < r) return true;
+    for (const field of this.solids) if (field.sample(x, y, z) < r) return true;
     for (const b of this.boxes) {
       if (x > b.x0 - r && x < b.x1 + r && y > b.y0 - r && y < b.y1 + r && z > b.z0 - r && z < b.z1 + r) return true;
     }
     return false;
   }
 
-  /** Replace the obstacles and rebuild the solid mask. The six walls are always solid. */
-  /** Replace the shaped solids (a signed distance field) and rebuild the solid mask. */
-  setSolid(solid: SolidField | null): void {
-    this.solid = solid;
+  /** Replace the shaped solids (signed distance fields) and rebuild the solid mask. */
+  setSolids(solids: readonly SolidField[]): void {
+    this.solids = solids;
     this.setBoxes(this.boxes);
   }
 
+  /** Replace the box obstacles and rebuild the solid mask. The six walls are always solid. */
   setBoxes(boxes: readonly Box3[]): void {
     this.boxes = boxes;
     const { numX, numY, numZ, h, s } = this;
@@ -223,9 +223,8 @@ export class FlipFluid3 {
       const k1 = Math.min(numZ - 1, Math.floor(b.z1 / h - 0.5));
       for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) for (let k = k0; k <= k1; k++) s[this.index(i, j, k)] = 0;
     }
-    // Shaped solids: a cell is solid if its center is inside.
-    const field = this.solid;
-    if (field) {
+    // Shaped solids: a cell is solid if its center is inside one.
+    for (const field of this.solids) {
       for (let i = 1; i < numX - 1; i++) {
         for (let j = 1; j < numY - 1; j++) {
           for (let k = 1; k < numZ - 1; k++) {

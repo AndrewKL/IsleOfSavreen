@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../src/config';
+import { overlaps3 } from './helpers';
 import { WaterSim3 } from '../src/fluid/sim3';
 import { HULL, hullPoint, insideShip, shipBounds, toCube, toShip } from '../src/ship';
 
@@ -22,6 +23,18 @@ describe('wrecked ship', () => {
     expect(toCube(hullPoint(1, 0, 0))[1]).toBeGreaterThan(waterline);
     // The stern's deck edge is awash.
     expect(toCube(hullPoint(0, 1, 1))[1]).toBeLessThan(waterline);
+  });
+
+  it('has stones that fit the tank, stand on its floor and do not overlap', () => {
+    const stones = CONFIG.stones.defaults;
+    for (const b of stones) {
+      expect(b.y0).toBeCloseTo(floor);
+      for (const [lo, hi] of [[b.x0, b.x1], [b.z0, b.z1]]) {
+        expect(lo).toBeGreaterThanOrEqual(h);
+        expect(hi).toBeLessThanOrEqual(CONFIG.cube.size - h);
+      }
+    }
+    for (let i = 0; i < stones.length; i++) for (let j = i + 1; j < stones.length; j++) expect(overlaps3(stones[i], stones[j])).toBe(false);
   });
 
   it('keeps clear of the stones', () => {

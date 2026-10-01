@@ -90,7 +90,7 @@ export function collideParticles(f: FlipFluid3): void {
       }
     }
 
-    if (f.solid) collideWithField(f.solid, r, p, q, vel, a);
+    for (const field of f.solids) collideWithField(field, r, p, q, vel, a);
     clampToTank(q, vel, a, lo, hi);
     for (let k = 0; k < 3; k++) pos[a + k] = q[k];
   }
@@ -103,9 +103,13 @@ const n: Vec3 = [0, 0, 0];
  * the solid (a fast particle can't skip through a thin part, like the bow),
  * it's moved back to the last point on the path that was clear. Then, if it's
  * closer to the surface than its radius, it's pushed straight out along the
- * surface normal and loses any velocity heading into the surface.
+ * surface normal (repeatedly, in tight spots) and loses any velocity heading
+ * into the surface.
  */
 function collideWithField(field: SolidField, r: number, p: Float64Array, q: Float64Array, vel: Float32Array, a: number): void {
+  // Most particles are nowhere near a given solid: skip it unless the path this step touches its baked region.
+  const { lo, hi } = field;
+  for (let k = 0; k < 3; k++) if (Math.max(p[k], q[k]) < lo[k] || Math.min(p[k], q[k]) > hi[k]) return;
   const dx = q[0] - p[0];
   const dy = q[1] - p[1];
   const dz = q[2] - p[2];
@@ -121,19 +125,23 @@ function collideWithField(field: SolidField, r: number, p: Float64Array, q: Floa
       break;
     }
   }
-  const d = field.sample(q[0], q[1], q[2]);
-  if (d >= r) return;
-  field.normal(q[0], q[1], q[2], n);
-  if (n[0] === 0 && n[1] === 0 && n[2] === 0) return;
-  const push = r - d;
-  q[0] += n[0] * push;
-  q[1] += n[1] * push;
-  q[2] += n[2] * push;
-  const vn = vel[a] * n[0] + vel[a + 1] * n[1] + vel[a + 2] * n[2];
-  if (vn < 0) {
-    vel[a] -= vn * n[0];
-    vel[a + 1] -= vn * n[1];
-    vel[a + 2] -= vn * n[2];
+  // Push out along the normal. In tight spots (a ledge, a cleft) one push can
+  // land against another part of the surface, so repeat a few times.
+  for (let iter = 0; iter < 3; iter++) {
+    const d = field.sample(q[0], q[1], q[2]);
+    if (d >= r) return;
+    field.normal(q[0], q[1], q[2], n);
+    if (n[0] === 0 && n[1] === 0 && n[2] === 0) return;
+    const push = r - d;
+    q[0] += n[0] * push;
+    q[1] += n[1] * push;
+    q[2] += n[2] * push;
+    const vn = vel[a] * n[0] + vel[a + 1] * n[1] + vel[a + 2] * n[2];
+    if (vn < 0) {
+      vel[a] -= vn * n[0];
+      vel[a + 1] -= vn * n[1];
+      vel[a + 2] -= vn * n[2];
+    }
   }
 }
 

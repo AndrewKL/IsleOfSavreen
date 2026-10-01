@@ -24,4 +24,6 @@ npm run profile   # time each stage of a step
 npm run build     # typecheck and build static files into dist/
 ```
 
+In dev, `/boulders.html` shows a gallery of boulders (different seeds and sizes) for tuning the boulder model.
+
 See [`docs/design.md`](docs/design.md) for the design and [`docs/performance.md`](docs/performance.md) for measurements and optimizations.

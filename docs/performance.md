@@ -2,7 +2,7 @@
 
 _Started 2026-09-30. Updated with every performance change: newest entries at the top of the log._
 
-The simulation takes **about 5.1 ms per 1/60 s step** of the current scene in Node, with the pitched wrecked ship and 6,721 particles. With the old scene's 10,051 particles the optimizations below took a step from about 11 ms to about 7 ms in Node (9.8–11 ms in the browser's worker). It now runs at real speed whatever the page's frame rate. This doc records how performance is measured, what has been changed and by how much, what was tried and rejected, and what's next.
+The simulation takes **about 6 ms per 1/60 s step** of the current scene in Node, with the pitched wrecked ship, three boulders and 7,514 particles. With the old scene's 10,051 particles the optimizations below took a step from about 11 ms to about 7 ms in Node (9.8–11 ms in the browser's worker). It now runs at real speed whatever the page's frame rate. This doc records how performance is measured, what has been changed and by how much, what was tried and rejected, and what's next.
 
 All numbers are from an Apple M1 Pro laptop (Node 22, Chrome), default scene: 1 m cube, 5 cm cells (20³ grid), sway on unless noted. The default scene had 10,051 particles until the wrecked ship and shallower water arrived (6,302 since); each log entry says which.
 
@@ -18,23 +18,40 @@ Timing on this laptop varies by up to about 30% between runs (other processes, t
 
 ## Where the time goes now
 
-`npm run profile`, 2026-09-30, with the pitched ship (signed distance field) and 18 cm of water (6,721 particles):
+`npm run profile`, 2026-10-01, with the pitched ship and three boulders (four distance fields) and 18 cm of water (7,514 particles):
 
 | Stage | ms | Share |
 | --- | --- | --- |
-| Push apart (2 passes) | 2.21 | 41% |
-| Collide with walls, stones (boxes) and the ship (distance field) | 1.04 | 19% |
-| Grid → particles | 0.74 | 14% |
-| Particles → grid | 0.74 | 14% |
-| Pressure solve (40 passes) | 0.40 | 7% |
+| Push apart (2 passes) | 2.27 | 43% |
+| Collide with walls, the ship and the boulders (distance fields) | 0.76 | 14% |
+| Grid → particles | 0.76 | 14% |
+| Particles → grid | 0.73 | 14% |
+| Pressure solve (40 passes) | 0.40 | 8% |
 | Density | 0.13 | 2% |
-| Integrate | 0.05 | 1% |
+| Integrate | 0.07 | 1% |
 | Impacts | 0.03 | 1% |
-| **Total** | **5.33** | |
+| **Total** | **about 5.3** | |
 
 The cost is in the particle stages, not the grid: the pressure solve, the actual incompressibility part of Navier–Stokes, is under 1 ms. Cost grows with particle count, which is why halving the cell size (8× the particles per volume) is so expensive.
 
 ## Log
+
+### 2026-10-01 — Boulders collide through distance fields; skip solids far away
+
+The box stones became procedural boulders, each baked into its own signed distance field like the ship, so the water meets four shaped solids instead of one field and three boxes. The rocks fill less of their boxes than the boxes did, and two stones were made taller, so the water rose to **7,514 particles** (from 6,721).
+
+**Problem:** checking every particle against all four fields, including the path check, doubled the collide stage to 1.96 ms (31% of a step).
+
+**Change:** each field now knows its baked region's corners, and a particle whose path this step stays outside that region skips the field entirely (`collideWithField` in `src/fluid/boundaries3.ts`). Nearly every particle is near at most one solid.
+
+| `npm run profile` / `npm run bench` | One field + three boxes (6,721 particles) | Four fields, no skip (7,514) | Four fields with skip (7,514) |
+| --- | --- | --- | --- |
+| Collide stage | 1.04 ms, 19% | 1.96 ms, 31% | **0.76–0.93 ms, 14%** |
+| Step at 5 cm (bench median) | 5.1 ms | 6.5–7.9 ms | **6.0 ms** |
+| Step at 4 cm | 10.9 ms | 13.6–14.2 ms | 12.1 ms (16,162 particles) |
+| Simulation start (bakes) | 97 ms | 239 ms | 239 ms |
+
+With the skip, collisions cost less per particle than the old seven-box loop did, even with four shaped solids.
 
 ### 2026-09-30 — The ship collides through a signed distance field
 
@@ -148,7 +165,7 @@ Best payoff first, from the current profile:
 | Idea | Target stage | Expected gain | Notes |
 | --- | --- | --- | --- |
 | Merge the three velocity components into one particle loop | Particles ↔ grid (2.5 ms) | About 1 ms | Trilinear weights are computed three times per particle now. |
-| Bake the stones into the ship's distance field | Collide (1.0 ms, 19%) | About 0.3 ms | One field lookup per particle for the whole scene instead of a box loop; keep boxes only for stones drawn at runtime, or re-bake when one is added. |
+| Bake all static solids into one distance field | Collide (0.8 ms, 14%) | About 0.3 ms | One lookup per particle for the whole scene; re-bake when a stone is added. Less pressing now that far solids are skipped. |
 | Push apart every other step, or only for particles that moved | Push apart (3.7 ms) | Up to 1.8 ms | Needs the same overlap check as the one-pass experiment. |
 | Fewer, larger particles (about 4.6 per cell instead of 8) | Every particle stage | About 40% | Quality trade-off; larger strokes would keep the water solid. |
 | Blend between the last two simulation states when drawing | Smoothness at 120 Hz | Motion updates at 120 Hz instead of 60 | Adds one step (about 17 ms) of delay, and brings back drawing at 120 fps, the cost cut on 2026-09-30 to quiet the fans. Make it optional if at all. |
