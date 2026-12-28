@@ -39,7 +39,7 @@ The parts that are already dimension-free (color ramp and scale, audio mappings,
 
 ## User experience
 
-The page is a full-window view looking down at a glass cube resting above a patch of mossy ground on the island. Inside the cube, a slate floor holds a few mossy boulders and a pool of water. The camera is fixed high and at an angle, and the tilt-shift blur leaves only the cube sharp.
+The page is a full-window view looking down at a glass cube resting above a patch of mossy ground on the island. Inside the cube, a sandy floor holds a few mossy boulders and a pool of water. The camera is fixed high and at an angle, and the tilt-shift blur leaves only the cube sharp.
 
 Two arrow pads sit in the lower corners, and the control bar sits at the bottom center:
 
@@ -66,7 +66,7 @@ The 2D sim's **Flow** and **Surge** controls are gone, because the tank is seale
             Play · Reset · Level · Info · Mute
 ```
 
-- **Cube:** 1.0 m on a side (the scene reads as a miniature, but the physics runs at this real scale so the water behaves like water in a 1 m tank). Four glass walls and a glass lid, and a slate floor. The glass is drawn only as faint painted edges and a hint of reflection, so the water is fully visible.
+- **Cube:** 1.0 m on a side (the scene reads as a miniature, but the physics runs at this real scale so the water behaves like water in a 1 m tank). Four glass walls and a glass lid, and a sandy floor on a slate base. The glass is drawn only as faint painted edges and a hint of reflection, so the water is fully visible.
 - **Wrecked ship:** the rusting boat from `docs/img_1.png`, lying through the middle of the tank, bow to the right, pitched bow-up with its bow clear of the water and its stern sunk (see [The wrecked ship](#the-wrecked-ship)).
 - **Stones:** 3 boulders of different footprints and heights around the ship, fixed to the cube's floor, so they tilt and move with it.
 - **Water:** 18 cm deep when level (about 6,700 particles), so the ship's stern is awash and its bow and wheelhouse stand clear of the surface.
@@ -259,8 +259,9 @@ The style is fixed by the 2D sim and its reference painting (`docs/img.png`). Th
 | --- | --- | --- |
 | Water, slow → fast | Deep blue pools lightening to white foam, as short dabs (slow) and long thin strokes (fast) | `#16426b` → `#2c78b0` → `#62a9d6` → `#b9dcef` → `#f7fbfd` (`color.ts` `RAMP_STOPS`) |
 | Water accents | White dabs on some fast strokes; cool teal edge on slow strokes | `vec3(1.0)`, `vec3(0.13, 0.36, 0.42)` (`render.ts` fragment shader) |
-| Stone body | Short, mostly diagonal slate strokes, light glints and dark cracks, with warm ochre-olive weathering; darker toward the base | `SLATE`, `SLATE_LIGHT`, `DARK`, ochre accents (`paintSlateTile` in `paint.ts`) |
-| Stone tops | Moss on everything facing up, thickest on top, toned a little toward olive, with pale highlights | `MOSS`, `MOSS_LIGHT` (`paintMossTile` in `paint.ts`) |
+| Stone body | Weathered sea rock: brown-grey stained with ochre and slate, cracked and pitted, dark and wet below the waterline | `rockTile` in `grain.ts` |
+| Sand | Pale tan grains with dark specks and flecks of shell | `sandTile` in `grain.ts` |
+| Stone tops | Olive moss on what faces up, breaking up raggedly at its edge | `render/boulder.ts` shader |
 | Ground and backdrop | Island ground in slate and moss strokes; beyond it the dark forest gradient with warm light from the top | `paintRock` / `paintBackdrop` (`paint.ts`) |
 | Glass | Faint pale strokes along the cube's edges, a thin sheen on faces at grazing angles | Pale slate `SLATE_LIGHT`, low alpha |
 | Grain | SVG-noise paper grain over everything | CSS `#grain` overlay (`style.css`) |
@@ -269,7 +270,7 @@ Rules that keep 3D from drifting away from the painting:
 
 - **Painted, not lit.** Stones and water use their painted colors directly (unlit or nearly unlit materials). Realistic lighting, specular highlights and hard shadows would pull the colors away from the palette and make it look like a 3D render instead of a painting. Shading is painted into the textures (light toward the top, dark at the base), as in 2D.
 - **No new hues.** Every color on screen comes from the tables above, or, for the wrecked ship, from its own reference painting (below). The tilt-shift grade changes saturation and contrast, never hue. Red stays reserved for an invalid box being drawn.
-- **Green is only on top.** Moss sits on the top faces of the boulders and the top edge of their sides, in the cube's frame. It stays on top of the stone as the cube tilts, like real moss would. The cube floor and walls are bare slate or glass.
+- **Green is only on top.** Moss sits on the top faces of the boulders and the top edge of their sides, in the cube's frame. It stays on top of the stone as the cube tilts, like real moss would. The cube's floor is sand and its walls are glass. Below the waterline rocks carry only a dark film of algae.
 - **Style check:** a level, side-on view of the default scene is compared by eye against a 2D sim screenshot at each phase. If they don't look like the same painting, that's a bug.
 
 ### Tilt-shift
@@ -296,13 +297,15 @@ Speed is measured **in the cube's frame**, so water resting in the tank stays bl
 ### Drawing the water
 
 - **Phase 1 (painted strokes in 3D):** each particle is still a point sprite drawn as a brush stroke. The vertex shader transforms the particle and its velocity by the cube's pose, then projects the velocity into screen space to get the stroke direction and stretch, so strokes stay aligned with the flow from any angle. Point size is scaled by distance (perspective). Strokes are blended with premultiplied alpha, as in 2D.
-- **Depth:** strokes are depth-tested against the solid geometry (stones, floor) but not against each other, so water disappears behind stones while overlapping strokes still blend like paint. They write depth into a separate target used only by the tilt-shift pass.
+- **Cel-shaded layering:** the strokes' depth is drawn first (`depthPoints`), so only the nearest layer of strokes shows: crisp, overlapping dabs with dark rims. Blending every layer instead looks soft and loses this. The same depth hides water behind stones and feeds the tilt-shift pass.
+- **Clarity:** calm strokes are partly see-through, so the sandy bottom shows a little; fast ones are nearly solid.
 - **Phase 2 (smooth surface):** screen-space fluid rendering: splat particle depth as spheres, bilateral-blur the depth, rebuild normals, shade with a thin foam rim and the splatted speed color. The painterly stroke pass can be layered on top at low opacity to keep the style.
 
 ### Stones, cube and ground
 
-- **Stones:** reusable slate boulders (see [Boulders](#boulders)), one per stone box, each a unique rock seeded from its box.
-- **Cube floor:** bare slate from the same painter (`moss: false`), visible from below when the cube is tipped up.
+- **Stones:** reusable boulders (see [Boulders](#boulders)), one per stone box, each a unique rock seeded from its box.
+- **Sandy bottom** (`src/render/sand.ts`): soft swells and ripples, banked up a little around the rocks and the wreck, with their shade and cast shadows worked out from the same inside tests the water collides with, and redone when the stones change. It rises at most about 1.2 cm, less than a water particle's radius, so the simulation keeps its flat floor. The sand doesn't move with the water.
+- **Cube base:** a slate plinth under the sand.
 - **Glass walls and lid:** transparent, drawn as pale painted strokes along the twelve edges plus a faint sheen (a Fresnel-style alpha on each face) so the cube's shape reads without hiding the water.
 - **Ground:** a painted patch of island below the cube: slate and moss strokes fading out into the backdrop. It is mostly blurred by the tilt-shift, so it sets the mood rather than drawing the eye.
 - **Shadow:** a soft dark ellipse on the ground under the cube, sized by the cube's height above it. It helps the eye judge where the cube is as it slides.
@@ -312,15 +315,18 @@ Speed is measured **in the cube's frame**, so water resting in the tank stays bl
 
 ### The wrecked ship
 
-The rusting boat from the second reference painting (`docs/img_1.png`), built procedurally in three.js (`src/render/ship.ts`) and painted with the same brush strokes as the stones (`paintHull`, `paintDeck`, `paintHouse` in `src/paint.ts`).
+The rusting boat from the second reference painting (`docs/img_1.png`), built procedurally in three.js (`src/render/ship.ts`) in weathered painted steel (`paintSteel` in `src/weather.ts`). It is more realistic than the rest of the scene: the steel is computed pixel by pixel from layered noise rather than drawn in brush strokes, so paint flakes off in crisp, ragged patches with stained edges, pitted rust beneath and fine runs below the rail, frames, windows and portholes. The colors are still the painting's.
 
 | Part | Model | Paint (from `docs/img_1.png`) |
 | --- | --- | --- |
-| Hull | Lofted from cross-sections: flat bottom, round bilge, near-vertical sides; full width through a long middle and after section, curving in over the last 21 cm to a raked bow; the deck sheers up toward the bow and the keel curves up into the forefoot. 66 cm long, 19 cm wide. | Pale teal (`#a8d5c8` family) flaking to orange rust (`#d9893a` family), dark rust (`#5a3b26` family) below the old waterline, rust streaks down from the rail, five portholes weeping rust |
-| Deck | A strip between the two deck edges, closing at the bow; a long open after deck behind the houses | Mostly teal, worn through to rust in patches |
-| Deckhouse and wheelhouse | Two stacked boxes just aft of midships | Weathered white (`#e6ede8` family) with rust streaks; dark windows on the wheelhouse front and sides, two on the deckhouse sides; white roofs, so the wheelhouse reads white from the high camera |
-| Railings | Rusted posts and rails along the after deck, a few posts bent or missing | Rust `#7a4a2a` |
-| Mast | Thin pole on the wheelhouse roof with a crossbar, leaning a little | Pale `#b8c8c0`, rust crossbar |
+| Hull | Lofted from cross-sections: flat bottom, round bilge, near-vertical sides; full width through a long middle and after section, curving in over the last 21 cm to a raked bow whose sides flare outward going up; the deck sheers up toward the bow and the keel curves up into the forefoot. 66 cm long, 19 cm wide. | Pale teal (`#a8d5c8` family) flaking to orange rust (`#d9893a` family), dark rust (`#5a3b26` family) below the old waterline, rust streaks down from the rail, five portholes weeping rust |
+| Bulwark | The hull's side carried up to 3.4 cm above the foredeck around the bow, with a cap rail; a rub rail along the deck edge and a bar down the stem | Like the hull, rust-colored bars |
+| Deck | A strip between the two deck edges, closing at the bow; a long open after deck behind the houses; two hatches, a windlass and bollards | Darker teal, worn through to rust, with plate seams and the houses' shadow painted in |
+| Deckhouse and wheelhouse | Two stacked houses with rounded front corners just aft of midships, inside the boxes the water collides with; roofs overhang by about 6 mm | Weathered white (`#e6ede8` family) with rust streaks; dark windows set back in rusted frames on the front and sides, a door aft; white roofs, so the wheelhouse reads white from the high camera |
+| Railings | Posts and two rails following the deck edge along the after deck and across the stern, a few posts bent or missing | Rust |
+| Mast | Thin tapered pole on the wheelhouse roof with a crossbar and two stays, leaning a little | Pale, rust crossbar |
+
+**Shading.** There are still no scene lights. Like the boulders, the ship has a soft painted light fixed to it (same direction, no highlights), and it darkens underneath and below the tank's still waterline, where it's wet. Small relief (the lip of a paint flake, pits, seams) is shaded into the texture.
 
 The wreck lies where it came to rest: listed 4° to one side, then pitched 15° bow-up about the foot of its stern, so the bow is clear of the still water and the stern is awash.
 
@@ -329,7 +335,7 @@ The wreck lies where it came to rest: listed 4° to one side, then pitched 15° 
 - **Particles:** each step, a particle closer to the surface than its radius is pushed out along the surface normal (the field's gradient) and loses any velocity heading into the surface. A particle that moved more than a radius has its path checked at a few points, so fast water can't skip through the thin bow. The cost is one field lookup per particle, however complex the shape.
 - **Pressure solve:** grid cells whose centers are inside the field count as solid, like cells inside a stone.
 - **The wedge under the stern:** where the pitched hull meets the floor, the gap is thinner than a particle. Left open, particles got trapped between the hull pushing down and the floor pushing up, and ended up inside the hull. Gaps thinner than 2.5 cm under the hull are filled in the collision shape (`withThinGapsFilled` in `sdf.ts`, used for every baked solid); water couldn't be there anyway.
-- **Not colliding:** the mast and railings, which are thinner than a particle.
+- **Not colliding:** the mast, railings, bulwark and deck fittings, which are thinner than a particle.
 
 The stones use the same mechanism (see [Boulders](#boulders)). Thin gaps under every baked solid are filled the same way. A finer next step is fractional solid faces in the pressure solve (the fraction of each cell face that's open), so the water glides along the hull instead of seeing it as 5 cm cells.
 
@@ -337,8 +343,8 @@ The stones use the same mechanism (see [Boulders](#boulders)). Thin gaps under e
 
 A reusable boulder model, after weathered sea rocks (the reference was a watercolour of a rocky shore: angular, leaning, layered rocks with clefts, ochre weathering and dark, wet bases). Give it the box it should fill and a seed, and it makes a unique rock in that box; the same seed always makes the same rock.
 
-- **Shape** (`Boulder` in `src/boulder.ts`, DOM-free): a radius for every direction from the box's center. A rounded-boxy core (a superellipsoid, boxier in its lower half so the rock spreads into a broad foot), dented by broad and fine seeded lumps, sliced by about twelve flat chipped facets, stepped by horizontal layers, grooved by one or two vertical clefts, sheared so it leans to one side, and cut flat on the box's floor. It never leaves its box. Options: `boxiness`, `lumpiness`, `chips`, `clefts`, `lean`.
-- **Look** (`buildBoulderMesh` in `src/render/boulder.ts`): a finely divided sphere pushed out to the rock's surface, painted with seamless slate and moss tiles projected from the three axes and blended by which way the surface faces (no seams on an irregular shape). Moss covers what faces up; the base darkens like wet rock; a soft painted light fixed to the rock brings out the facets. Option: `moss` (how far down it reaches).
+- **Shape** (`Boulder` in `src/boulder.ts`, DOM-free): a radius for every direction from the box's center. A rounded-boxy core (a superellipsoid, boxier in its lower half so the rock spreads into a broad foot), dented by broad and fine seeded lumps, worn down to about ten facets with rounded edges, broken up by craggy noise (bulges with grooves between them), stepped by slightly tipped layers, grooved by one or two vertical clefts, sheared so it leans to one side, and cut flat on the box's floor. It never leaves its box. Options: `boxiness`, `lumpiness`, `chips`, `clefts`, `lean`.
+- **Look** (`buildBoulderMesh` in `src/render/boulder.ts`): a finely divided sphere pushed out to the rock's surface, covered with a seamless tile of weathered rock (`grain.ts`: color, plus height for relief) projected from the three axes and blended by which way the surface faces (no seams on an irregular shape). Moss covers what faces up, with a ragged edge; below the waterline the rock is dark with algae; a soft light fixed to the rock brings out the facets. Options: `moss` (how far down it reaches), `waterline`, `detail`.
 - **Physics:** each stone's boulder is baked into its own signed distance field (cached, so a reset doesn't re-bake), and the water collides with the rock's real shape. A quick bounding-box check skips any solid a particle isn't near.
 - **Reuse:** four boulders also stand on the island ground around the tank, and a dev-only gallery page (`npm run dev`, then `/boulders.html`) shows a row of seeds and sizes side-on for tuning.
 
@@ -375,6 +381,8 @@ src/
   sim.worker.ts          owns CubeMotion + WaterSim3; step/reset/level/setBoxes messages
   motion.ts              arrow commands → minimum-jerk moves and turns; pose, A, ω, α; bounds
   sway.ts                the swaying gravity source: position, pull, fade
+  grain.ts               seamless tiles of weathered rock and sand, computed per pixel
+  weather.ts             weathered painted steel for the ship, computed per pixel
   ship.ts                the wrecked ship's shape, pose and inside test (shared by sim and renderer)
   boulder.ts             reusable boulder: shape from a box and a seed, inside test (shared by sim and renderer)
   gallery.ts             dev-only boulder gallery (boulders.html)
@@ -395,8 +403,9 @@ src/
     water.ts             Points + stroke ShaderMaterial, buffer uploads
     stones.ts            one boulder mesh per stone box, cached
     boulder.ts           boulder mesh and its triplanar slate-and-moss shader
-    ship.ts              the wrecked ship: lofted hull, deck, houses, railings, mast
-    cube.ts              glass edges and sheen, slate floor, shadow
+    ship.ts              the wrecked ship: lofted hull, bulwark, deck, houses, railings, mast
+    cube.ts              glass edges and sheen, slate base
+    sand.ts              the sandy bottom, banked around the rocks and the wreck
     ground.ts            painted island ground and backdrop plane
     tiltshift.ts         blur pyramid, focus band + depth blur, grade, vignette
     draft.ts             box-being-drawn wireframe and size label

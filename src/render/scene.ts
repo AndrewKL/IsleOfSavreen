@@ -7,6 +7,7 @@ import { Boulder } from '../boulder';
 import { buildBoulderMesh } from './boulder';
 import { buildCube } from './cube';
 import { Ground } from './ground';
+import { Sand } from './sand';
 import { buildShip } from './ship';
 import { Stones } from './stones';
 import { TiltShift } from './tiltshift';
@@ -48,7 +49,8 @@ export class IslandRenderer {
   /** The cube's own frame: origin at a bottom corner. */
   readonly local = new THREE.Group();
   private readonly water: Water;
-  private readonly stones = new Stones();
+  private readonly stones: Stones;
+  private readonly sand: Sand;
   private readonly ground = new Ground();
   private readonly moon: THREE.Sprite;
   private readonly tiltShift: TiltShift;
@@ -89,7 +91,9 @@ export class IslandRenderer {
     const h = cfg.grid.cellSize;
     this.local.position.set(-size / 2, -size / 2, -size / 2);
     this.local.add(buildCube(size, h));
-    this.local.add(this.stones.group);
+    this.stones = new Stones(h + cfg.water.depth);
+    this.sand = new Sand(size, h);
+    this.local.add(this.stones.group, this.sand.mesh);
     this.local.add(buildShip());
     this.water = new Water(cfg.particles.max, cfg.particles.radiusFactor * h);
     this.local.add(this.water.points, this.water.depthPoints);
@@ -147,6 +151,7 @@ export class IslandRenderer {
     this.cube.quaternion.set(...f.orientation);
     this.water.update(f.pos, f.vel, f.colors, f.seeds, f.count, f.speedScale);
     this.stones.update(f.boxes);
+    this.sand.update(f.boxes);
     this.moon.position.set(...f.swayPosition);
     (this.moon.material as THREE.SpriteMaterial).opacity = f.swayLevel;
     this.moon.visible = f.swayLevel > 0.01;

@@ -1,22 +1,21 @@
 import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Boulder } from '../boulder';
-import { paintMossTile, paintSlateTile } from '../paint';
+import { rockTile, type Tile } from '../grain';
 
-// The painted look for a Boulder (src/boulder.ts): a mesh of its exact shape,
-// covered in the 2D sim's slate strokes with moss on everything facing up.
+// The look of a Boulder (src/boulder.ts): a mesh of its exact shape in
+// weathered sea rock (grain.ts): brown-grey stained
+// with ochre and slate, cracked, dark and wet low down, with olive moss on
+// what faces up.
 //
-// An irregular rock has no natural texture layout, so the painted tiles are
-// projected onto it from the three axes and blended by which way each part of
-// the surface faces ("triplanar" mapping): no seams, no stretching. Moss
-// covers upward-facing surfaces, thickest on top and creeping a little way
-// down, with a ragged edge from the moss tile's patchy alpha. The rock darkens
-// toward its base, as the 2D rocks do, and a soft painted light fixed to the
-// rock brings out its facets. No realistic lighting, like everything else.
+// An irregular rock has no natural texture layout, so the tile is projected
+// onto it from the three axes and blended by which way each part of the
+// surface faces ("triplanar" mapping): no seams, no stretching. The tile's
+// height roughens the surface under a soft light fixed to the rock. There are
+// no scene lights and no highlights.
 
-/** Tiles are painted at the 2D sim's scale (400 px per meter), so strokes match the rest of the scene. */
 const TILE_PX = 512;
-const TILE_M = TILE_PX / 400;
+const TILE_M = 0.36;
 
 const VERT = /* glsl */ `
 uniform float u_halfHeight;
@@ -35,75 +34,95 @@ layout(location = 0) out highp vec4 fragColor;
 in vec3 v_pos;
 in vec3 v_normal;
 in float v_height;
-uniform sampler2D t_slate;
-uniform sampler2D t_moss;
+uniform sampler2D t_rock;
 uniform float u_scale;    // 1 / tile size (m)
-uniform vec2 u_offset;    // per-rock shift, so no two rocks show the same strokes
+uniform vec2 u_offset;    // per-rock shift, so no two rocks show the same patch
 uniform float u_moss;     // how far down the moss reaches: 0 none, 1 thick
+uniform float u_wetLine;  // height of the still water, from the rock's center (m)
 
-vec4 triplanar(sampler2D t, vec3 p, vec3 w) {
-  return texture(t, p.zy * u_scale + u_offset) * w.x
-       + texture(t, p.xz * u_scale + u_offset.yx) * w.y
-       + texture(t, p.xy * u_scale - u_offset) * w.z;
+vec4 triplanar(vec3 p, vec3 w) {
+  return texture(t_rock, p.zy + u_offset) * w.x
+       + texture(t_rock, p.xz + u_offset.yx) * w.y
+       + texture(t_rock, p.xy - u_offset) * w.z;
+}
+
+// Which way the tile's height climbs, as a direction in the rock's own space.
+vec2 climb(vec2 uv) {
+  const float e = 1.5 / ${TILE_PX}.0;
+  float h = texture(t_rock, uv).a;
+  return vec2(texture(t_rock, uv + vec2(e, 0.0)).a - h, texture(t_rock, uv + vec2(0.0, e)).a - h);
 }
 
 void main() {
   vec3 n = normalize(v_normal);
   vec3 w = pow(abs(n), vec3(4.0));
   w /= w.x + w.y + w.z;
-  vec3 slate = triplanar(t_slate, v_pos, w).rgb;
-  vec4 moss = triplanar(t_moss, v_pos, w);
+  vec3 p = v_pos * u_scale;
+  vec4 rock = triplanar(p, w);
+  vec4 broad = triplanar(p * 0.27 + 0.37, w);
 
-  // Painted shading: lighter toward the top where the light falls, and much
-  // darker low down, like sea rock wet where the water reaches.
-  vec3 c = slate * mix(0.6, 1.1, v_height) * mix(0.82, 1.0, 0.5 + 0.5 * n.y);
-  c *= mix(0.5, 1.0, smoothstep(0.0, 0.4, v_height));
-  // A painted light from the upper front-left, fixed to the rock, so its facets
-  // and ledges read. Soft, never a highlight: the paint does the rest.
+  vec2 gx = climb(p.zy + u_offset);
+  vec2 gy = climb(p.xz + u_offset.yx);
+  vec2 gz = climb(p.xy - u_offset);
+  vec3 g = vec3(0.0, gx.y, gx.x) * w.x + vec3(gy.x, 0.0, gy.y) * w.y + vec3(gz.x, gz.y, 0.0) * w.z;
+  vec3 bumped = normalize(n - 5.0 * (g - n * dot(g, n)));
+
+  // Large patches of differing tone, so the tile never reads as a repeat.
+  vec3 c = mix(rock.rgb, broad.rgb, 0.3) * mix(0.7, 1.3, smoothstep(0.3, 0.7, broad.a));
+
+  // Moss on what faces up, breaking up along its edge where the rock is high or bare.
+  float up = n.y + 0.3 * (v_height - 0.5) + 0.9 * (broad.a - 0.5) + 0.7 * (rock.a - 0.5);
+  float edge = 0.95 - 0.7 * u_moss;
+  float cover = u_moss > 0.0 ? smoothstep(edge, edge + 0.16, up) : 0.0;
+  float tuft = triplanar(p * 2.7 + 0.61, w).a;
+  vec3 moss = mix(vec3(0.17, 0.21, 0.08), vec3(0.47, 0.51, 0.2), smoothstep(0.28, 0.72, tuft));
+  moss = mix(moss, vec3(0.7, 0.69, 0.34), 0.5 * smoothstep(0.6, 0.8, tuft));
+  c = mix(c, moss, cover * 0.92);
+
+  // Below the waterline: dark, with a film of algae that ends raggedly just above it.
+  float dry = smoothstep(-0.006, 0.02, v_pos.y - u_wetLine + 0.05 * (rock.a - 0.5));
+  c *= mix(vec3(0.5, 0.55, 0.47), vec3(1.0), dry);
+
+  // Soft light from the upper front-left, sky from above, and shade in the hollows and at the foot.
   vec3 light = normalize(vec3(-0.4, 0.8, 0.45));
-  c *= mix(0.62, 1.12, 0.5 + 0.5 * dot(n, light));
-
-  // Moss on whatever faces up, thickest on top, reaching a little way down the sides.
-  float up = smoothstep(0.55 - 0.5 * u_moss, 0.95 - 0.4 * u_moss, n.y + 0.35 * (v_height - 0.5));
-  // The moss tile is patchy: where it's thin, the edge of the moss breaks up; where it's empty, use the base moss tone.
-  float cover = clamp(up * (0.6 + moss.a) * 1.4, 0.0, 1.0);
-  vec3 mossColor = mix(vec3(0.435, 0.545, 0.169), moss.rgb, moss.a);
-  // Weathered toward olive, as on sea rocks, rather than bright lawn green.
-  mossColor = mix(mossColor, vec3(0.357, 0.416, 0.2), 0.3);
-  c = mix(c, mossColor * mix(0.7, 0.95, v_height), cover);
+  c *= mix(0.32, 1.22, smoothstep(-0.55, 1.0, dot(bumped, light)));
+  c *= mix(0.72, 1.0, 0.5 + 0.5 * n.y);
+  c *= mix(0.72, 1.12, smoothstep(0.25, 0.65, rock.a));
+  c *= mix(0.55, 1.0, smoothstep(0.0, 0.22, v_height));
   fragColor = vec4(c, 1.0);
 }`;
 
-let tiles: { slate: THREE.Texture; moss: THREE.Texture } | null = null;
-
-/** The shared painted tiles, made once. */
-function sharedTiles(): { slate: THREE.Texture; moss: THREE.Texture } {
-  if (!tiles) {
-    const make = (canvas: HTMLCanvasElement) => {
-      const t = new THREE.CanvasTexture(canvas);
-      t.wrapS = t.wrapT = THREE.RepeatWrapping;
-      t.anisotropy = 4;
-      return t;
-    };
-    tiles = { slate: make(paintSlateTile(TILE_PX, 7)), moss: make(paintMossTile(TILE_PX, 11)) };
-  }
-  return tiles;
+/** A repeating texture of a tile: color, with height in alpha. */
+export function tileTexture(tile: Tile): THREE.DataTexture {
+  const t = new THREE.DataTexture(tile.data, tile.size, tile.size, THREE.RGBAFormat);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.anisotropy = 4;
+  t.needsUpdate = true;
+  return t;
 }
 
+/** The shared rock tile, made once. */
+let rock: THREE.Texture | null = null;
+
 export interface BoulderLook {
-  /** How far down the moss reaches, 0 (bare slate) to 1 (thick). Default 0.35: tops only. */
+  /** How far down the moss reaches, 0 (bare rock) to 1 (thick). Default 0.35: tops only. */
   moss?: number;
-  /** Mesh detail: more keeps facet edges crisper and costs more. Default 20. */
+  /** Mesh detail: more keeps crags crisper and costs more. Default 30. */
   detail?: number;
+  /** Height of the still water around the rock, in the frame its box was given in (m). Default: dry. */
+  waterline?: number;
 }
 
 /**
- * A painted mesh of the boulder's exact shape, positioned at its center in the
- * frame its box was given in. The same boulder always looks the same.
+ * A mesh of the boulder's exact shape, positioned at its center in the frame
+ * its box was given in. The same boulder always looks the same.
  */
 export function buildBoulderMesh(boulder: Boulder, look: BoulderLook = {}): THREE.Mesh {
   // A finely divided sphere, each vertex pushed out to the rock's surface in its direction.
-  const sphere = new THREE.IcosahedronGeometry(1, look.detail ?? 20);
+  const sphere = new THREE.IcosahedronGeometry(1, look.detail ?? 30);
   sphere.deleteAttribute('normal');
   sphere.deleteAttribute('uv');
   const geo = mergeVertices(sphere);
@@ -121,19 +140,19 @@ export function buildBoulderMesh(boulder: Boulder, look: BoulderLook = {}): THRE
   geo.computeVertexNormals();
   geo.computeBoundingSphere();
 
-  const { slate, moss } = sharedTiles();
+  rock ??= tileTexture(rockTile(TILE_PX, 7));
   const r = (boulder.seed % 1000) / 1000;
   const material = new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3,
     vertexShader: VERT,
     fragmentShader: FRAG,
     uniforms: {
-      t_slate: { value: slate },
-      t_moss: { value: moss },
+      t_rock: { value: rock },
       u_scale: { value: 1 / TILE_M },
       u_offset: { value: new THREE.Vector2(r, (r * 7.31) % 1) },
       u_moss: { value: look.moss ?? 0.35 },
       u_halfHeight: { value: boulder.half[1] },
+      u_wetLine: { value: look.waterline === undefined ? -100 : look.waterline - cy },
     },
   });
   const mesh = new THREE.Mesh(geo, material);

@@ -23,6 +23,8 @@ export const HULL = {
   bowLength: 0.21,
   /** Length over which the keel curves up into the bow's forefoot (m). */
   forefoot: 0.13,
+  /** How much narrower the bow is at the keel than at the deck (0 to 1): the sides flare outward going up. */
+  flare: 0.5,
   /** A slight list to one side (degrees), as a wreck would lie. */
   list: 4,
   /** Bow-up pitch (degrees), about the stern: lifts the bow clear of the water. */
@@ -40,6 +42,16 @@ export const deckHeight = (t: number) => HULL.depth + HULL.sheer * t * t;
 export const halfWidthAt = (t: number) =>
   t <= taperStart ? HULL.halfWidth : HULL.halfWidth * Math.cos((((t - taperStart) / (1 - taperStart)) * Math.PI) / 2);
 
+/**
+ * Half-width of the hull at t and height angle theta (0 = keel, π/2 = deck
+ * edge): flat bottom, round bilge, near-vertical topsides, flaring at the bow.
+ */
+function sectionHalfWidth(t: number, theta: number): number {
+  const bow = Math.max(0, (t - taperStart) / (1 - taperStart));
+  const flare = 1 - HULL.flare * bow * Math.cos(theta);
+  return halfWidthAt(t) * flare * Math.min(1, 1.25 * Math.sin(theta));
+}
+
 /** Height of the keel above the keel line at t: straight, curving up into the bow's forefoot. */
 export const keelAt = (t: number) => 0.025 * Math.max(0, (t - forefootStart) / (1 - forefootStart)) ** 2;
 
@@ -47,8 +59,7 @@ export const keelAt = (t: number) => 0.025 * Math.max(0, (t - forefootStart) / (
 export function hullPoint(t: number, s: number, side: number): Vec3 {
   const theta = (s * Math.PI) / 2;
   const keel = keelAt(t);
-  // Flat bottom, round bilge, near-vertical topsides.
-  const lat = halfWidthAt(t) * Math.min(1, 1.25 * Math.sin(theta));
+  const lat = sectionHalfWidth(t, theta);
   const y = keel + (deckHeight(t) - keel) * (1 - Math.cos(theta));
   // The stem leans forward toward the top.
   const x = t * L + HULL.rake * (y / deckHeight(t)) * t ** 3;
@@ -112,7 +123,7 @@ function insideHull([x, y, z]: Vec3): boolean {
   if (y < keel || y > deck) return false;
   // Invert y = keel + (deck − keel)(1 − cos θ) for θ, then the half-width at that height.
   const theta = Math.acos(Math.min(1, Math.max(-1, 1 - (y - keel) / (deck - keel))));
-  return Math.abs(z) <= halfWidthAt(t) * Math.min(1, 1.25 * Math.sin(theta));
+  return Math.abs(z) <= sectionHalfWidth(t, theta);
 }
 
 /** Whether a point in the ship's own frame is inside the deckhouse or wheelhouse. */
@@ -127,8 +138,8 @@ function insideHouses([x, y, z]: Vec3): boolean {
 
 /**
  * Whether a point in the cube's frame is inside the ship: its hull or its
- * houses. The mast and railings are thinner than a particle and don't block
- * the water.
+ * houses. The mast, railings, bulwark and deck fittings are thinner than a
+ * particle and don't block the water.
  */
 export function insideShip(p: Vec3): boolean {
   const q = toShip(p);
