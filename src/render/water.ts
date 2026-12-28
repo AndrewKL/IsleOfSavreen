@@ -55,7 +55,7 @@ void main() {
   float d = along * along + (across / width) * (across / width);
   float a = smoothstep(1.0, 0.45, d);
 #ifdef DEPTH_ONLY
-  // Only the body of each stroke marks depth, for the tilt-shift blur.
+  // Only the body of each stroke marks depth, so its soft edge shows the strokes behind as a rim.
   if (a < 0.5) discard;
   fragColor = vec4(0.0);
 #else
@@ -67,7 +67,8 @@ void main() {
   c = mix(c, vec3(1.0), 0.45 * v_stretch * step(0.72, v_seed));
   // A cooler, teal edge on slow strokes, as in shaded pools.
   c = mix(c, vec3(0.13, 0.36, 0.42), 0.25 * (1.0 - v_stretch) * smoothstep(0.35, 1.0, d));
-  a *= 0.85;
+  // Calm dabs let the sandy bottom show through a little; fast ones are nearly solid.
+  a *= mix(0.75, 0.85, smoothstep(0.0, 0.5, v_stretch));
   fragColor = vec4(c * a, a);   // premultiplied
 #endif
 }`;
@@ -75,7 +76,7 @@ void main() {
 export class Water {
   /** The painted strokes. */
   readonly points: THREE.Points;
-  /** The same particles again, writing depth only, so the tilt-shift blur knows where the water is. */
+  /** The same particles again, writing depth only: hides all but the nearest strokes, and tells the tilt-shift blur where the water is. */
   readonly depthPoints: THREE.Points;
   private readonly geometry = new THREE.BufferGeometry();
   private readonly pos: THREE.BufferAttribute;
@@ -125,7 +126,9 @@ export class Water {
     this.points = new THREE.Points(this.geometry, paint);
     this.points.renderOrder = 1;
     this.depthPoints = new THREE.Points(this.geometry, depth);
-    this.depthPoints.renderOrder = 2;
+    // Drawn before the strokes, on purpose: only the nearest layer of strokes then shows, as crisp,
+    // overlapping dabs with dark rims (the cel-shaded look) instead of a soft blend of every layer.
+    this.depthPoints.renderOrder = 0;
   }
 
   update(pos: Float32Array, vel: Float32Array, colors: Uint8Array, seeds: Float32Array, count: number, speedScale: number): void {

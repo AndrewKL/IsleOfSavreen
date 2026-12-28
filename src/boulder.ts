@@ -2,8 +2,8 @@ import type { Box3 } from './boxes3';
 
 // A reusable slate boulder, after weathered sea rocks: give it the box it
 // should fill and a seed, and it makes an irregular rock inside that box: a
-// rounded-boxy core, broad lumps and finer rough ones, flat chipped facets
-// (slate splits along planes), one or two vertical clefts, a lean to one
+// rounded-boxy core, broad lumps and craggy noise, worn chipped facets with
+// rounded edges, one or two vertical clefts, tilted layers, a lean to one
 // side, and a flat base resting on the box's floor. The same seed always
 // makes the same rock.
 //
@@ -43,6 +43,31 @@ function randomUnit(r: () => number): Vec3 {
   return [s * Math.cos(t), z, s * Math.sin(t)];
 }
 
+/** Smooth 3D value noise, 0 to 1. */
+function noise3(x: number, y: number, z: number, seed: number): number {
+  const xi = Math.floor(x);
+  const yi = Math.floor(y);
+  const zi = Math.floor(z);
+  const s = (t: number) => t * t * (3 - 2 * t);
+  const [u, v, w] = [s(x - xi), s(y - yi), s(z - zi)];
+  let sum = 0;
+  for (let k = 0; k < 8; k++) {
+    const i = k & 1;
+    const j = (k >> 1) & 1;
+    const l = k >> 2;
+    let h = Math.imul(xi + i, 374761393) ^ Math.imul(yi + j, 668265263) ^ Math.imul(zi + l, 1440662683) ^ seed;
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    sum += (((h ^ (h >>> 16)) >>> 0) / 4294967296) * (i ? u : 1 - u) * (j ? v : 1 - v) * (l ? w : 1 - w);
+  }
+  return sum;
+}
+
+/** The smaller of a and b, rounding the corner where they cross over about `k`; never more than either. */
+const softMin = (a: number, b: number, k: number) => {
+  const h = Math.max(0, k - Math.abs(a - b)) / k;
+  return Math.min(a, b) - (h * h * k) / 4;
+};
+
 const smoothstep = (a: number, b: number, x: number) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
@@ -72,8 +97,8 @@ export class Boulder {
   private readonly lumps: { axis: Vec3; freq: number; phase: number; weight: number }[] = [];
   private readonly cuts: { normal: Vec3; offset: number }[] = [];
   private readonly clefts: { normal: Vec3; width: number; depth: number }[] = [];
-  /** Horizontal layering: ledges that step around the rock. */
-  private readonly strata: { freq: number; phase: number; depth: number };
+  /** Tilted layering: worn ledges that step around the rock. */
+  private readonly strata: { axis: Vec3; freq: number; phase: number; depth: number };
   /** Lean of the top over the base along x and z, in normalized units. */
   private readonly lean: [number, number];
 
@@ -107,14 +132,17 @@ export class Boulder {
       const len = Math.hypot(1, tilt);
       this.clefts.push({ normal: [Math.cos(a) / len, tilt / len, Math.sin(a) / len], width: 0.05 + 0.04 * r(), depth: 0.22 + 0.14 * r() });
     }
-    // Layers: shallow steps up the rock, as in bedded slate.
-    this.strata = { freq: 3 + 3 * r(), phase: 2 * Math.PI * r(), depth: 0.05 + 0.04 * r() };
-    // Chipped facets all over the top and sides, down to the lower flanks but never the flat base: many and deep, so flat planes and hard edges dominate.
-    const chips = options.chips ?? 12;
+    // Layers: shallow steps up the rock, as in bedded stone tipped over a little.
+    const dip = 0.5 * r();
+    const dipAngle = 2 * Math.PI * r();
+    const dipLen = Math.hypot(1, dip);
+    this.strata = { axis: [(dip * Math.cos(dipAngle)) / dipLen, 1 / dipLen, (dip * Math.sin(dipAngle)) / dipLen], freq: 1.6 + 1.6 * r(), phase: 2 * Math.PI * r(), depth: 0.04 + 0.04 * r() };
+    // Chipped facets all over the top and sides, down to the lower flanks but never the flat base. Worn: radius() rounds their edges.
+    const chips = options.chips ?? 10;
     for (let k = 0; k < chips; k++) {
       let n = randomUnit(r);
       if (n[1] < -0.55) n = [n[0], -n[1], n[2]];
-      this.cuts.push({ normal: n, offset: 0.55 + 0.3 * r() });
+      this.cuts.push({ normal: n, offset: 0.62 + 0.3 * r() });
     }
   }
 
@@ -140,21 +168,37 @@ export class Boulder {
     // The lower half reaches a little past the floor, so the floor cut below
     // leaves a genuinely flat, broad footprint rather than a single touching point.
     let rho = ((1 - dent) / norm) * (1 + 0.15 * smoothstep(0, -0.6, d[1]));
-    // Layers: a sawtooth in height gives stepped ledges rather than smooth waves.
+    // Facets, with worn edges. They fade out toward the bottom, so the foot stays flat on the floor.
+    const fade = smoothstep(-0.6, -0.88, d[1]);
+    for (const c of this.cuts) {
+      const along = d[0] * c.normal[0] + d[1] * c.normal[1] + d[2] * c.normal[2];
+      if (along > 1e-6) rho = softMin(rho, (c.offset + fade) / along, 0.14);
+    }
+    // Crags: rounded bulges with grooves between them, broad to fine.
+    const above = smoothstep(-0.92, -0.7, d[1]);
+    // Sampled in the rock's real proportions, so a tall rock's top isn't pinched into spikes.
+    const [hx, hy, hz] = this.half;
+    const mean = Math.cbrt(hx * hy * hz);
+    const [qx, qy, qz] = [(d[0] * hx) / mean, (d[1] * hy) / mean, (d[2] * hz) / mean];
+    let bite = 0;
+    for (const [freq, depth] of [[1.9, 0.13], [4.3, 0.06], [9.5, 0.022]]) {
+      const v = noise3(qx * freq + 11, qy * freq + 23, qz * freq + 37, this.seed + freq * 10);
+      bite += depth * (1 - Math.abs(2 * v - 1)) ** 2;
+    }
+    // On top, a dent runs the rock's whole height, so ease off on tall ones.
+    const onTop = 1 - (1 - Math.min(1, (0.5 * mean) / hy)) * smoothstep(0.35, 0.9, d[1]);
+    rho *= 1 - bite * above * onTop;
+    // Layers: each swells outward, then steps back in quickly at its top.
     const st = this.strata;
-    const phase = (st.freq * (d[1] + 1) + st.phase / (2 * Math.PI)) % 1;
-    rho *= 1 - st.depth * phase * smoothstep(-0.7, -0.3, d[1]);
+    const phase = (st.freq * (d[0] * st.axis[0] + d[1] * st.axis[1] + d[2] * st.axis[2] + 1) + st.phase / (2 * Math.PI)) % 1;
+    const ledge = smoothstep(0, 0.8, phase) * (1 - smoothstep(0.8, 1, phase));
+    rho *= 1 - st.depth * ledge * above * onTop;
     // Clefts: a smooth groove wherever the direction lies close to a cleft's plane, above the base.
     if (d[1] > -0.6) {
       for (const c of this.clefts) {
         const a = Math.abs(d[0] * c.normal[0] + d[1] * c.normal[1] + d[2] * c.normal[2]);
-        if (a < c.width) rho *= 1 - c.depth * (1 - a / c.width) ** 2 * smoothstep(-0.6, -0.2, d[1]);
+        if (a < c.width) rho *= 1 - c.depth * onTop * (1 - a / c.width) ** 2 * smoothstep(-0.6, -0.2, d[1]);
       }
-    }
-    for (const c of this.cuts) {
-      const along = d[0] * c.normal[0] + d[1] * c.normal[1] + d[2] * c.normal[2];
-      // Facets never touch the bottom-most directions, so the foot stays flat on the floor.
-      if (along > 1e-6 && d[1] > -0.8) rho = Math.min(rho, c.offset / along);
     }
     // Flat base on the box's floor.
     if (d[1] < -1e-6) rho = Math.min(rho, 1 / -d[1]);
